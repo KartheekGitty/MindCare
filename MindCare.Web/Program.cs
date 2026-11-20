@@ -1,18 +1,25 @@
-using MindCare.Web.Components;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
+using MindCare.Application.Interfaces;
+using MindCare.Application.Services;
+using MindCare.Domain.Enums;
 using MindCare.Infrastructure.Data;
+using MindCare.Web.Components;
 
 var builder = WebApplication.CreateBuilder(args);
 
-// Database Context
+// 1. Blazor Server UI
+builder.Services.AddRazorComponents()
+    .AddInteractiveServerComponents();
+
+// 2. Database Context (SQL Server)
 var connectionString = builder.Configuration.GetConnectionString("DefaultConnection")
     ?? throw new InvalidOperationException("Connection string 'DefaultConnection' not found.");
 
 builder.Services.AddDbContext<ApplicationDbContext>(options =>
     options.UseSqlServer(connectionString));
 
-// ASP.NET Core Identity with Roles
+// 3. ASP.NET Core Identity with Roles
 builder.Services.AddIdentity<ApplicationUser, IdentityRole>(options =>
 {
     options.Password.RequireDigit = true;
@@ -22,28 +29,42 @@ builder.Services.AddIdentity<ApplicationUser, IdentityRole>(options =>
 .AddEntityFrameworkStores<ApplicationDbContext>()
 .AddDefaultTokenProviders();
 
-// Add services to the container.
-builder.Services.AddRazorComponents()
-    .AddInteractiveServerComponents();
+// 4. Application Services (Dependency Injection)
+builder.Services.AddScoped<IApplicationDbContext>(sp => sp.GetRequiredService<ApplicationDbContext>());
+builder.Services.AddScoped<IConsentService, ConsentService>();
+builder.Services.AddScoped<ISchoolManagementService, SchoolManagementService>();
+builder.Services.AddScoped<IScoringService, ScoringService>();
+builder.Services.AddScoped<IAssessmentService, AssessmentService>();
+
+// 5. Role-Based Authorization Policies
+builder.Services.AddAuthorization(options =>
+{
+    options.AddPolicy("AdminOnly", p => p.RequireRole(nameof(UserRole.Admin)));
+    options.AddPolicy("ClinicalAccess", p => p.RequireRole(nameof(UserRole.Counselor), nameof(UserRole.Admin)));
+    options.AddPolicy("TeacherStatusOnly", p => p.RequireRole(nameof(UserRole.Teacher)));
+    options.AddPolicy("GuardianAccess", p => p.RequireRole(nameof(UserRole.Guardian)));
+    options.AddPolicy("ChildAccess", p => p.RequireRole(nameof(UserRole.Child)));
+});
 
 var app = builder.Build();
 
-// Run Migrations & Seed Database
+// 6. Run Migrations & Seed Database on Startup
 await DbInitializer.SeedAsync(app.Services);
 
-// Configure the HTTP request pipeline.
+// 7. HTTP Request Pipeline
 if (!app.Environment.IsDevelopment())
 {
     app.UseExceptionHandler("/Error", createScopeForErrors: true);
-    // The default HSTS value is 30 days. You may want to change this for production scenarios, see https://aka.ms/aspnetcore-hsts.
     app.UseHsts();
 }
-app.UseStatusCodePagesWithReExecute("/not-found", createScopeForStatusCodePages: true);
-app.UseHttpsRedirection();
 
+app.UseHttpsRedirection();
+app.UseStaticFiles();
 app.UseAntiforgery();
 
-app.MapStaticAssets();
+app.UseAuthentication();
+app.UseAuthorization();
+
 app.MapRazorComponents<App>()
     .AddInteractiveServerRenderMode();
 

@@ -1,7 +1,7 @@
 using Microsoft.AspNetCore.Identity.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore;
-using MindCare.Domain.Entities;
 using MindCare.Application.Interfaces;
+using MindCare.Domain.Entities;
 
 namespace MindCare.Infrastructure.Data;
 
@@ -12,12 +12,21 @@ public class ApplicationDbContext : IdentityDbContext<ApplicationUser>, IApplica
     {
     }
 
+    // Phase 1 & 2: Organization & Consent
     public DbSet<School> Schools => Set<School>();
     public DbSet<Classroom> Classes => Set<Classroom>();
     public DbSet<Child> Children => Set<Child>();
     public DbSet<Guardian> Guardians => Set<Guardian>();
     public DbSet<ChildGuardian> ChildGuardians => Set<ChildGuardian>();
     public DbSet<Consent> Consents => Set<Consent>();
+
+    // Phase 3: Assessment Engine
+    public DbSet<Questionnaire> Questionnaires => Set<Questionnaire>();
+    public DbSet<Question> Questions => Set<Question>();
+    public DbSet<QuestionOption> QuestionOptions => Set<QuestionOption>();
+    public DbSet<Assessment> Assessments => Set<Assessment>();
+    public DbSet<Response> Responses => Set<Response>();
+    public DbSet<AssessmentScore> AssessmentScores => Set<AssessmentScore>();
 
     protected override void OnModelCreating(ModelBuilder builder)
     {
@@ -57,5 +66,18 @@ public class ApplicationDbContext : IdentityDbContext<ApplicationUser>, IApplica
             .WithMany(ch => ch.Consents)
             .HasForeignKey(c => c.ChildId)
             .OnDelete(DeleteBehavior.Cascade);
+
+        // Phase 3: Assessment relationships (Restrict to avoid SQL Server cascade conflicts)
+        builder.Entity<Response>()
+            .HasOne(r => r.Question)
+            .WithMany()
+            .HasForeignKey(r => r.QuestionId)
+            .OnDelete(DeleteBehavior.Restrict);
+
+        builder.Entity<Assessment>()
+            .HasOne(a => a.Questionnaire)
+            .WithMany()
+            .HasForeignKey(a => a.QuestionnaireId)
+            .OnDelete(DeleteBehavior.Restrict);
     }
 }

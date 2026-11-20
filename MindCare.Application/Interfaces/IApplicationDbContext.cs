@@ -11,6 +11,12 @@ public interface IApplicationDbContext
     DbSet<Guardian> Guardians { get; }
     DbSet<ChildGuardian> ChildGuardians { get; }
     DbSet<Consent> Consents { get; }
+    DbSet<Questionnaire> Questionnaires { get; }
+DbSet<Question> Questions { get; }
+DbSet<QuestionOption> QuestionOptions { get; }
+DbSet<Assessment> Assessments { get; }
+DbSet<Response> Responses { get; }
+DbSet<AssessmentScore> AssessmentScores { get; }
 
     Task<int> SaveChangesAsync(CancellationToken cancellationToken = default);
 }
