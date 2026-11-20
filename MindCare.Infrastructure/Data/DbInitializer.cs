@@ -93,6 +93,9 @@ public static class DbInitializer
 
         // 5. Seed Clinical Screening Questionnaires (Phase 3)
         await SeedQuestionnairesAsync(context);
+
+        // 6. Seed Configurable Risk Rules (Phase 4)
+        await SeedRiskRulesAsync(context);
     }
 
     private static async Task SeedQuestionnairesAsync(ApplicationDbContext context)
@@ -178,6 +181,22 @@ public static class DbInitializer
                 new() { OrderIndex = 3, Domain = "SocialAnxiety", Text = "Feels nervous around people they do not know well.", Options = SdqOptions() }
             }
         });
+
+        await context.SaveChangesAsync();
+    }
+
+    private static async Task SeedRiskRulesAsync(ApplicationDbContext context)
+    {
+        if (await context.RiskRules.AnyAsync()) return;
+
+        context.RiskRules.AddRange(
+            new RiskRule { QuestionnaireCode = "PHQ-A", RuleName = "PHQ-A High Risk Cutoff", ThresholdValue = 6, ResultingRiskLevel = RiskLevel.High, ClinicalValidationNote = "TO BE VALIDATED BY A CLINICIAN" },
+            new RiskRule { QuestionnaireCode = "SDQ-Child", RuleName = "SDQ Child High Risk Cutoff", ThresholdValue = 5, ResultingRiskLevel = RiskLevel.High, ClinicalValidationNote = "TO BE VALIDATED BY A CLINICIAN" },
+            new RiskRule { QuestionnaireCode = "SDQ-Parent", RuleName = "SDQ Parent High Risk Cutoff", ThresholdValue = 5, ResultingRiskLevel = RiskLevel.High, ClinicalValidationNote = "TO BE VALIDATED BY A CLINICIAN" },
+            new RiskRule { QuestionnaireCode = "SDQ-Teacher", RuleName = "SDQ Teacher High Risk Cutoff", ThresholdValue = 5, ResultingRiskLevel = RiskLevel.High, ClinicalValidationNote = "TO BE VALIDATED BY A CLINICIAN" },
+            new RiskRule { QuestionnaireCode = "PSC-17", RuleName = "PSC-17 High Risk Cutoff", ThresholdValue = 4, ResultingRiskLevel = RiskLevel.High, ClinicalValidationNote = "TO BE VALIDATED BY A CLINICIAN" },
+            new RiskRule { QuestionnaireCode = "SCARED", RuleName = "SCARED High Risk Cutoff", ThresholdValue = 4, ResultingRiskLevel = RiskLevel.High, ClinicalValidationNote = "TO BE VALIDATED BY A CLINICIAN" }
+        );
 
         await context.SaveChangesAsync();
     }

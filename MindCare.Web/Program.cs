@@ -35,6 +35,8 @@ builder.Services.AddScoped<IConsentService, ConsentService>();
 builder.Services.AddScoped<ISchoolManagementService, SchoolManagementService>();
 builder.Services.AddScoped<IScoringService, ScoringService>();
 builder.Services.AddScoped<IAssessmentService, AssessmentService>();
+builder.Services.AddScoped<IMoodCheckinService, MoodCheckinService>();
+builder.Services.AddScoped<IRiskEngine, RiskEngine>();
 
 // 5. Role-Based Authorization Policies
 builder.Services.AddAuthorization(options =>

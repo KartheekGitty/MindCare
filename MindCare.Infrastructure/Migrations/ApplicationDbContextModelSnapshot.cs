@@ -342,6 +342,31 @@ namespace MindCare.Infrastructure.Migrations
                     b.ToTable("Guardians");
                 });
 
+            modelBuilder.Entity("MindCare.Domain.Entities.MoodCheckin", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("ChildId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTime>("LoggedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<int>("MoodScore")
+                        .HasColumnType("int");
+
+                    b.Property<string>("OptionalNote")
+                        .HasColumnType("nvarchar(max)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ChildId");
+
+                    b.ToTable("MoodCheckins");
+                });
+
             modelBuilder.Entity("MindCare.Domain.Entities.Question", b =>
                 {
                     b.Property<Guid>("Id")
@@ -455,6 +480,38 @@ namespace MindCare.Infrastructure.Migrations
                     b.HasIndex("QuestionId");
 
                     b.ToTable("Responses");
+                });
+
+            modelBuilder.Entity("MindCare.Domain.Entities.RiskRule", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("ClinicalValidationNote")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<bool>("IsActive")
+                        .HasColumnType("bit");
+
+                    b.Property<string>("QuestionnaireCode")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<int>("ResultingRiskLevel")
+                        .HasColumnType("int");
+
+                    b.Property<string>("RuleName")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<int>("ThresholdValue")
+                        .HasColumnType("int");
+
+                    b.HasKey("Id");
+
+                    b.ToTable("RiskRules");
                 });
 
             modelBuilder.Entity("MindCare.Domain.Entities.School", b =>
@@ -693,6 +750,17 @@ namespace MindCare.Infrastructure.Migrations
                     b.Navigation("Child");
 
                     b.Navigation("Guardian");
+                });
+
+            modelBuilder.Entity("MindCare.Domain.Entities.MoodCheckin", b =>
+                {
+                    b.HasOne("MindCare.Domain.Entities.Child", "Child")
+                        .WithMany()
+                        .HasForeignKey("ChildId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Child");
                 });
 
             modelBuilder.Entity("MindCare.Domain.Entities.Question", b =>

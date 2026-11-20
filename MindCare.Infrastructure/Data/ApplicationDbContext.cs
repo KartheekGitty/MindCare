@@ -28,6 +28,10 @@ public class ApplicationDbContext : IdentityDbContext<ApplicationUser>, IApplica
     public DbSet<Response> Responses => Set<Response>();
     public DbSet<AssessmentScore> AssessmentScores => Set<AssessmentScore>();
 
+    // Phase 4: Mood Monitoring & Risk Rules
+    public DbSet<MoodCheckin> MoodCheckins => Set<MoodCheckin>();
+    public DbSet<RiskRule> RiskRules => Set<RiskRule>();
+
     protected override void OnModelCreating(ModelBuilder builder)
     {
         base.OnModelCreating(builder);
@@ -79,5 +83,12 @@ public class ApplicationDbContext : IdentityDbContext<ApplicationUser>, IApplica
             .WithMany()
             .HasForeignKey(a => a.QuestionnaireId)
             .OnDelete(DeleteBehavior.Restrict);
+
+        // Phase 4: Mood Check-ins
+        builder.Entity<MoodCheckin>()
+            .HasOne(m => m.Child)
+            .WithMany()
+            .HasForeignKey(m => m.ChildId)
+            .OnDelete(DeleteBehavior.Cascade);
     }
 }
