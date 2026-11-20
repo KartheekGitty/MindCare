@@ -1,0 +1,7 @@
+<Solution>
+  <Project Path="MindCare.Application/MindCare.Application.csproj" />
+  <Project Path="MindCare.Domain/MindCare.Domain.csproj" />
+  <Project Path="MindCare.Infrastructure/MindCare.Infrastructure.csproj" />
+  <Project Path="MindCare.Tests/MindCare.Tests.csproj" />
+  <Project Path="MindCare.Web/MindCare.Web.csproj" />
+</Solution>
