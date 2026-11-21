@@ -116,6 +116,37 @@ app.UseAntiforgery();
 app.UseAuthentication();
 app.UseAuthorization();
 
+// Anonymized Report Export Endpoints (PDF & Excel)
+app.MapGet("/api/reports/school/{schoolId:guid}/{format}", async (
+    Guid schoolId,
+    string format,
+    IDashboardService dashboard,
+    IReportExportService exporter) =>
+{
+    var trend = await dashboard.GetAnonymizedSchoolTrendAsync(schoolId);
+    var safeName = trend.GroupName.Replace(" ", "_");
+
+    return format.Equals("pdf", StringComparison.OrdinalIgnoreCase)
+        ? Results.File(exporter.ExportTrendToPdf(trend), "application/pdf", $"{safeName}_Trend.pdf")
+        : Results.File(exporter.ExportTrendToExcel(trend),
+            "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", $"{safeName}_Trend.xlsx");
+});
+
+app.MapGet("/api/reports/class/{classId:guid}/{format}", async (
+    Guid classId,
+    string format,
+    IDashboardService dashboard,
+    IReportExportService exporter) =>
+{
+    var trend = await dashboard.GetAnonymizedClassTrendAsync(classId);
+    var safeName = trend.GroupName.Replace(" ", "_");
+
+    return format.Equals("pdf", StringComparison.OrdinalIgnoreCase)
+        ? Results.File(exporter.ExportTrendToPdf(trend), "application/pdf", $"{safeName}_Trend.pdf")
+        : Results.File(exporter.ExportTrendToExcel(trend),
+            "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", $"{safeName}_Trend.xlsx");
+});
+
 // 9. SignalR Hub, Hangfire Dashboard & Recurring Jobs
 app.MapHub<AlertHub>("/hubs/alerts");
 app.UseHangfireDashboard("/hangfire");
