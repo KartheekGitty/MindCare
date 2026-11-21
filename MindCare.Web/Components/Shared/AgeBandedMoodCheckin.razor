@@ -1,0 +1,79 @@
+@using MindCare.Application.Services
+@inject IMoodCheckinService MoodService
+
+<div class="card p-4 shadow-sm border-0" style="max-width: 520px; background-color: #f7fafc;">
+    @if (ChildAge <= 9)
+    {
+        <h3 class="text-center mb-3">How are you feeling today?</h3>
+        <div class="d-flex justify-content-around my-3" role="group" aria-label="Mood selector">
+            @foreach (var mood in EmojiMoods)
+            {
+                <button type="button"
+                        class="btn @(SelectedScore == mood.Score ? "btn-primary" : "btn-outline-secondary") fs-1 p-3 rounded-circle"
+                        aria-label="@mood.Label"
+                        @onclick="() => SelectedScore = mood.Score">
+                    @mood.Emoji
+                </button>
+            }
+        </div>
+    }
+    else
+    {
+        <h4 class="mb-3">Daily Well-Being Check-In</h4>
+        <label class="form-label">Rate your overall mood today (1 = Very Low, 5 = Great):</label>
+        <div class="btn-group w-100 mb-3" role="group">
+            @for (int i = 1; i <= 5; i++)
+            {
+                int score = i;
+                <button type="button"
+                        class="btn @(SelectedScore == score ? "btn-primary" : "btn-outline-primary")"
+                        @onclick="() => SelectedScore = score">
+                    @score
+                </button>
+            }
+        </div>
+        <textarea class="form-control mb-3" rows="3" placeholder="Want to share what's on your mind? (Optional)" @bind="OptionalNote"></textarea>
+    }
+
+    <button class="btn btn-success w-100" disabled="@(SelectedScore == 0)" @onclick="SubmitMoodAsync">
+        Save Check-In
+    </button>
+
+    @if (!string.IsNullOrEmpty(StatusMessage))
+    {
+        <div class="alert alert-info mt-3 mb-0">@StatusMessage</div>
+    }
+</div>
+
+@code {
+    [Parameter] public Guid ChildId { get; set; }
+    [Parameter] public int ChildAge { get; set; } = 8;
+
+    private int SelectedScore;
+    private string? OptionalNote;
+    private string? StatusMessage;
+
+    private readonly (int Score, string Emoji, string Label)[] EmojiMoods =
+    {
+        (1, "😢", "Very Sad"),
+        (2, "😟", "Sad"),
+        (3, "😐", "Okay"),
+        (4, "🙂", "Good"),
+        (5, "😄", "Great")
+    };
+
+    private async Task SubmitMoodAsync()
+    {
+        try
+        {
+            await MoodService.LogMoodAsync(ChildId, SelectedScore, OptionalNote);
+            StatusMessage = "Thank you for checking in today!";
+            SelectedScore = 0;
+            OptionalNote = null;
+        }
+        catch (Exception ex)
+        {
+            StatusMessage = ex.Message;
+        }
+    }
+}

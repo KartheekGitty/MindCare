@@ -1,0 +1,22 @@
+<div class="position-fixed bottom-0 end-0 p-3" style="z-index: 1050;">
+    <button class="btn btn-danger btn-lg shadow rounded-pill" @onclick="() => ShowModal = !ShowModal">
+        I Need Help Now
+    </button>
+</div>
+
+@if (ShowModal)
+{
+    <div class="card position-fixed bottom-0 end-0 m-3 p-4 shadow-lg border-danger" style="width: 340px; z-index: 1060;">
+        <h5 class="text-danger fw-bold">You Are Not Alone</h5>
+        <p class="small mb-2">If you feel overwhelmed, unsafe, or just need someone to talk to:</p>
+        <ul class="small ps-3">
+            <li><strong>Tele-MANAS (India 24/7):</strong> Call <strong>14416</strong> or <strong>1-800-891-4416</strong></li>
+            <li><strong>CHILDLINE India:</strong> Call <strong>1098</strong></li>
+        </ul>
+        <button class="btn btn-outline-secondary btn-sm w-100 mt-2" @onclick="() => ShowModal = false">Close</button>
+    </div>
+}
+
+@code {
+    private bool ShowModal;
+}

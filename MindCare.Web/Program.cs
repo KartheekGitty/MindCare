@@ -10,6 +10,8 @@ using MindCare.Infrastructure.Services;
 using MindCare.Web.Components;
 using MindCare.Web.Hubs;
 using MindCare.Web.Services;
+using System.Threading.RateLimiting;
+using Microsoft.AspNetCore.RateLimiting;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -58,6 +60,19 @@ builder.Services.AddDbContext<ApplicationDbContext>((sp, options) =>
            .AddInterceptors(sp.GetRequiredService<AuditSaveChangesInterceptor>()));
 builder.Services.AddScoped<IDashboardService, DashboardService>();
 builder.Services.AddScoped<IReportExportService, ReportExportService>();
+// Localization (English, Hindi, Punjabi)
+builder.Services.AddLocalization(options => options.ResourcesPath = "Resources");
+
+// Rate Limiting (OWASP brute-force & abuse protection)
+builder.Services.AddRateLimiter(options =>
+{
+    options.AddFixedWindowLimiter("StrictPolicy", opt =>
+    {
+        opt.Window = TimeSpan.FromMinutes(1);
+        opt.PermitLimit = 30;
+        opt.QueueLimit = 2;
+    });
+});
 // 6. Role-Based Authorization Policies
 builder.Services.AddAuthorization(options =>
 {
@@ -79,7 +94,21 @@ if (!app.Environment.IsDevelopment())
     app.UseExceptionHandler("/Error", createScopeForErrors: true);
     app.UseHsts();
 }
+var supportedCultures = new[] { "en", "hi", "pa" };
+app.UseRequestLocalization(new RequestLocalizationOptions()
+    .SetDefaultCulture("en")
+    .AddSupportedCultures(supportedCultures)
+    .AddSupportedUICultures(supportedCultures));
 
+app.UseRateLimiter();
+
+app.Use(async (context, next) =>
+{
+    context.Response.Headers["X-Content-Type-Options"] = "nosniff";
+    context.Response.Headers["X-Frame-Options"] = "DENY";
+    context.Response.Headers["Referrer-Policy"] = "strict-origin-when-cross-origin";
+    await next();
+});
 app.UseHttpsRedirection();
 app.UseStaticFiles();
 app.UseAntiforgery();

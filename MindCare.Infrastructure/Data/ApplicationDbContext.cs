@@ -2,6 +2,7 @@ using Microsoft.AspNetCore.Identity.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore;
 using MindCare.Application.Interfaces;
 using MindCare.Domain.Entities;
+using MindCare.Infrastructure.Security;
 
 namespace MindCare.Infrastructure.Data;
 
@@ -111,5 +112,10 @@ public DbSet<ResourceItem> ResourceItems => Set<ResourceItem>();
             .WithMany(a => a.Interventions)
             .HasForeignKey(i => i.AlertId)
             .OnDelete(DeleteBehavior.Cascade);
+
+        var encryptionConverter = new AesEncryptionConverter();
+        builder.Entity<Child>().Property(c => c.FullName).HasConversion(encryptionConverter);
+        builder.Entity<CaseNote>().Property(n => n.Content).HasConversion(encryptionConverter);
+        builder.Entity<MoodCheckin>().Property(m => m.OptionalNote).HasConversion(encryptionConverter!);
     }
 }
