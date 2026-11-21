@@ -1,0 +1,48 @@
+@page "/resources"
+@using Microsoft.EntityFrameworkCore
+@using MindCare.Application.Interfaces
+@using MindCare.Domain.Entities
+@inject IApplicationDbContext Db
+
+<PageTitle>Resources &amp; Helplines — MindCare</PageTitle>
+
+<div class="mb-4">
+    <h2 class="fw-bold mb-1">Mental Health Resources &amp; Helplines</h2>
+    <p class="text-muted mb-0">Immediate crisis support and age-appropriate coping strategies.</p>
+</div>
+
+<div class="row g-4">
+    @foreach (var item in Items)
+    {
+        <div class="col-md-6 col-lg-4">
+            <div class="mc-card p-4 h-100 @(item.IsCrisisHelpline ? "border-danger" : "")">
+                <div class="d-flex justify-content-between align-items-start mb-2">
+                    <span class="badge @(item.IsCrisisHelpline ? "bg-danger" : "bg-success")">@item.Category</span>
+                    <span class="badge bg-light text-dark border">@item.TargetAudience</span>
+                </div>
+                <h5 class="fw-bold mt-2">@item.Title</h5>
+                <p class="text-muted small">@item.Description</p>
+
+                @if (!string.IsNullOrEmpty(item.ContactNumber))
+                {
+                    <div class="mt-3 pt-2 border-top">
+                        <span class="small text-muted d-block">24/7 Helpline</span>
+                        <strong class="fs-5 text-danger">@item.ContactNumber</strong>
+                    </div>
+                }
+            </div>
+        </div>
+    }
+</div>
+
+@code {
+    private List<ResourceItem> Items = new();
+
+    protected override async Task OnInitializedAsync()
+    {
+        Items = await Db.ResourceItems
+            .OrderByDescending(r => r.IsCrisisHelpline)
+            .ThenBy(r => r.Title)
+            .ToListAsync();
+    }
+}

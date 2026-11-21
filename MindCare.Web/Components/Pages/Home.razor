@@ -1,19 +1,119 @@
 ﻿@page "/"
 @rendermode InteractiveServer
+
+@using Microsoft.EntityFrameworkCore
+@using MindCare.Application.Interfaces
+@using MindCare.Domain.Enums
 @using MindCare.Web.Components.Shared
+
+@inject IApplicationDbContext Db
 
 <PageTitle>MindCare — Home</PageTitle>
 
-<h1>MindCare Surveillance &amp; Well-Being Portal</h1>
-<p class="text-muted">Screening &amp; early warning system (never diagnoses).</p>
-
-<div class="mb-3">
-    <button class="btn btn-outline-primary me-2" @onclick="() => demoAge = 8">Preview Age 4–9 (Emoji UI)</button>
-    <button class="btn btn-outline-secondary" @onclick="() => demoAge = 13">Preview Age 10+ (Text UI)</button>
+<!-- Hero Banner -->
+<div class="mc-hero shadow-sm mb-4">
+    <div class="row align-items-center">
+        <div class="col-lg-8">
+            <h1 class="fw-bold mb-2">MindCare Well-Being Portal</h1>
+            <p class="mb-0 opacity-90">
+                Proactive, privacy-first mental health screening for schools, parents, and counselors.
+                Early detection with a human counselor always in the loop.
+            </p>
+        </div>
+        <div class="col-lg-4 text-lg-end mt-3 mt-lg-0">
+            <a href="counselor/alerts" class="btn btn-light fw-semibold me-2">Open Alert Queue</a>
+            <a href="dashboard/anonymized" class="btn btn-outline-light fw-semibold">View Trends</a>
+        </div>
+    </div>
 </div>
 
-<AgeBandedMoodCheckin ChildId="@Guid.NewGuid()" ChildAge="@demoAge" />
+<!-- Live Overview Stats -->
+<div class="row g-3 mb-4">
+    <div class="col-md-4">
+        <div class="mc-card p-3">
+            <div class="small text-muted text-uppercase fw-semibold">Enrolled Students</div>
+            <div class="mc-stat-value">@TotalChildren</div>
+            <div class="small text-muted">AES-256 encrypted profiles</div>
+        </div>
+    </div>
+    <div class="col-md-4">
+        <div class="mc-card p-3">
+            <div class="small text-muted text-uppercase fw-semibold">Active Counselor Alerts</div>
+            <div class="mc-stat-value text-danger">@ActiveAlerts</div>
+            <div class="small text-muted">Real-time SignalR monitoring</div>
+        </div>
+    </div>
+    <div class="col-md-4">
+        <div class="mc-card p-3">
+            <div class="small text-muted text-uppercase fw-semibold">Screening Instruments</div>
+            <div class="mc-stat-value">@ActiveQuestionnaires</div>
+            <div class="small text-muted">SDQ, PHQ-A, PSC-17, SCARED</div>
+        </div>
+    </div>
+</div>
+
+<!-- Main Two-Column Content -->
+<div class="row g-4">
+    <div class="col-lg-7">
+        <div class="mc-card p-4 h-100">
+            <div class="d-flex flex-wrap justify-content-between align-items-center mb-3 gap-2">
+                <div>
+                    <h4 class="fw-bold mb-0">Daily Mood Check-In</h4>
+                    <small class="text-muted">Age-banded interface adapts automatically to student age</small>
+                </div>
+                <div class="btn-group btn-group-sm" role="group">
+                    <button class="btn @(demoAge <= 9 ? "btn-primary" : "btn-outline-primary")" @onclick="() => demoAge = 8">
+                        Ages 4–9 (Emoji)
+                    </button>
+                    <button class="btn @(demoAge >= 10 ? "btn-primary" : "btn-outline-primary")" @onclick="() => demoAge = 13">
+                        Ages 10+ (Text)
+                    </button>
+                </div>
+            </div>
+
+            <div class="d-flex justify-content-center">
+                <AgeBandedMoodCheckin ChildId="@Guid.NewGuid()" ChildAge="@demoAge" />
+            </div>
+        </div>
+    </div>
+
+    <div class="col-lg-5">
+        <div class="mc-card p-4 h-100 d-flex flex-column justify-content-between">
+            <div>
+                <h4 class="fw-bold mb-3">Quick Navigation</h4>
+                <div class="list-group list-group-flush">
+                    <a href="counselor/alerts" class="list-group-item list-group-item-action px-0 py-3">
+                        <div class="fw-semibold">Counselor Alert Queue</div>
+                        <small class="text-muted">Review flagged cases &amp; receive live SignalR notifications</small>
+                    </a>
+                    <a href="dashboard/anonymized" class="list-group-item list-group-item-action px-0 py-3">
+                        <div class="fw-semibold">Anonymized Trends &amp; Exports</div>
+                        <small class="text-muted">School/class analytics (min group 5) with PDF &amp; Excel downloads</small>
+                    </a>
+                    <a href="resources" class="list-group-item list-group-item-action px-0 py-3">
+                        <div class="fw-semibold">Resources &amp; Crisis Helplines</div>
+                        <small class="text-muted">Coping strategies, Tele-MANAS (14416), and CHILDLINE (1098)</small>
+                    </a>
+                </div>
+            </div>
+
+            <div class="alert alert-success bg-opacity-10 border-0 mt-3 mb-0 small">
+                <strong>Privacy Guarantee:</strong> No assessment or check-in is collected without verifiable guardian consent and child assent.
+            </div>
+        </div>
+    </div>
+</div>
 
 @code {
     private int demoAge = 8;
+    private int TotalChildren;
+    private int ActiveAlerts;
+    private int ActiveQuestionnaires;
+
+    protected override async Task OnInitializedAsync()
+    {
+        TotalChildren = await Db.Children.CountAsync();
+        ActiveAlerts = await Db.Alerts.CountAsync(a => a.Status != AlertStatus.Resolved);
+        ActiveQuestionnaires = await Db.Questionnaires.CountAsync(q => q.IsActive);
+    }
 }
