@@ -1,7 +1,19 @@
 ﻿@page "/"
+@rendermode InteractiveServer
+@using MindCare.Web.Components.Shared
 
-<PageTitle>Home</PageTitle>
+<PageTitle>MindCare — Home</PageTitle>
 
-<h1>Hello, world!</h1>
+<h1>MindCare Surveillance &amp; Well-Being Portal</h1>
+<p class="text-muted">Screening &amp; early warning system (never diagnoses).</p>
 
-Welcome to your new app.
+<div class="mb-3">
+    <button class="btn btn-outline-primary me-2" @onclick="() => demoAge = 8">Preview Age 4–9 (Emoji UI)</button>
+    <button class="btn btn-outline-secondary" @onclick="() => demoAge = 13">Preview Age 10+ (Text UI)</button>
+</div>
+
+<AgeBandedMoodCheckin ChildId="@Guid.NewGuid()" ChildAge="@demoAge" />
+
+@code {
+    private int demoAge = 8;
+}

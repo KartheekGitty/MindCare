@@ -1,0 +1,162 @@
+@page "/counselor/alerts"
+@rendermode InteractiveServer
+@implements IAsyncDisposable
+
+@using Microsoft.AspNetCore.SignalR.Client
+@using Microsoft.EntityFrameworkCore
+@using MindCare.Application.Interfaces
+@using MindCare.Application.Services
+@using MindCare.Domain.Entities
+@using MindCare.Domain.Enums
+
+@inject IAlertAndInterventionService AlertService
+@inject IApplicationDbContext Db
+@inject NavigationManager Navigation
+
+<PageTitle>Counselor Alert Queue — MindCare</PageTitle>
+
+<div class="d-flex justify-content-between align-items-center mb-3">
+    <div>
+        <h2 class="mb-0">Counselor Alert Queue</h2>
+        <small class="text-muted">
+            SignalR Status:
+            <span class="badge @(IsConnected ? "bg-success" : "bg-secondary")">
+                @(IsConnected ? "Live Connected" : "Disconnected")
+            </span>
+        </small>
+    </div>
+
+    <button class="btn btn-outline-danger" @onclick="SimulateCriticalAlertAsync">
+        + Simulate Critical Alert (Dev Test)
+    </button>
+</div>
+
+@if (!string.IsNullOrEmpty(LiveBannerMessage))
+{
+    <div class="alert alert-danger alert-dismissible fade show shadow-sm" role="alert">
+        <strong>LIVE ALERT:</strong> @LiveBannerMessage
+        <button type="button" class="btn-close" @onclick="() => LiveBannerMessage = null"></button>
+    </div>
+}
+
+@if (Alerts.Count == 0)
+{
+    <div class="alert alert-light border">No active alerts in the queue.</div>
+}
+else
+{
+    <div class="table-responsive">
+        <table class="table table-hover align-middle">
+            <thead class="table-light">
+                <tr>
+                    <th>Priority</th>
+                    <th>Student</th>
+                    <th>Reason</th>
+                    <th>Status</th>
+                    <th>Created (UTC)</th>
+                    <th>Actions</th>
+                </tr>
+            </thead>
+            <tbody>
+                @foreach (var alert in Alerts)
+                {
+                    <tr class="@(alert.IsUrgentSelfHarm ? "table-danger" : "")">
+                        <td>
+                            <span class="badge @GetRiskBadgeClass(alert.RiskLevel)">
+                                @(alert.IsUrgentSelfHarm ? "URGENT: " : "")@alert.RiskLevel
+                            </span>
+                        </td>
+                        <td>@(alert.Child?.FullName ?? alert.ChildId.ToString())</td>
+                        <td>@alert.ReasonSummary</td>
+                        <td><span class="badge bg-dark">@alert.Status</span></td>
+                        <td>@alert.CreatedAt.ToString("yyyy-MM-dd HH:mm")</td>
+                        <td>
+                            <div class="btn-group btn-group-sm">
+                                <button class="btn btn-outline-primary"
+                                        disabled="@(alert.Status == AlertStatus.Acknowledged)"
+                                        @onclick="() => ChangeStatusAsync(alert.Id, AlertStatus.Acknowledged)">
+                                    Acknowledge
+                                </button>
+                                <button class="btn btn-outline-warning"
+                                        disabled="@(alert.Status == AlertStatus.InProgress)"
+                                        @onclick="() => ChangeStatusAsync(alert.Id, AlertStatus.InProgress)">
+                                    In Progress
+                                </button>
+                                <button class="btn btn-outline-success"
+                                        disabled="@(alert.Status == AlertStatus.Resolved)"
+                                        @onclick="() => ChangeStatusAsync(alert.Id, AlertStatus.Resolved)">
+                                    Resolve
+                                </button>
+                            </div>
+                        </td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    </div>
+}
+
+@code {
+    private HubConnection? _hubConnection;
+    private List<Alert> Alerts = new();
+    private string? LiveBannerMessage;
+
+    private bool IsConnected => _hubConnection?.State == HubConnectionState.Connected;
+
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadAlertsAsync();
+
+        _hubConnection = new HubConnectionBuilder()
+            .WithUrl(Navigation.ToAbsoluteUri("/hubs/alerts"))
+            .WithAutomaticReconnect()
+            .Build();
+
+        _hubConnection.On<object>("ReceiveAlert", async _ =>
+        {
+            await LoadAlertsAsync();
+            LiveBannerMessage = $"New flagged case received at {DateTime.Now:HH:mm:ss}. Please review immediately.";
+            await InvokeAsync(StateHasChanged);
+        });
+
+        await _hubConnection.StartAsync();
+        await _hubConnection.InvokeAsync("JoinCounselorGroup");
+    }
+
+    private async Task LoadAlertsAsync()
+    {
+        Alerts = await AlertService.GetCounselorQueueAsync();
+    }
+
+    private async Task ChangeStatusAsync(Guid alertId, AlertStatus newStatus)
+    {
+        await AlertService.UpdateAlertStatusAsync(alertId, newStatus, "dev-counselor");
+        await LoadAlertsAsync();
+    }
+
+    private async Task SimulateCriticalAlertAsync()
+    {
+        var child = await Db.Children.FirstOrDefaultAsync();
+        if (child == null) return;
+
+        var risk = new RiskEvaluationResult(
+            RiskLevel.Critical,
+            new List<string> { "Self-harm indicator endorsed (Simulated Dev Test)" });
+
+        await AlertService.TriggerAlertIfNeededAsync(child.Id, null, risk);
+    }
+
+    private static string GetRiskBadgeClass(RiskLevel level) => level switch
+    {
+        RiskLevel.Critical => "bg-danger",
+        RiskLevel.High => "bg-warning text-dark",
+        RiskLevel.Moderate => "bg-info text-dark",
+        _ => "bg-secondary"
+    };
+
+    public async ValueTask DisposeAsync()
+    {
+        if (_hubConnection is not null)
+            await _hubConnection.DisposeAsync();
+    }
+}
