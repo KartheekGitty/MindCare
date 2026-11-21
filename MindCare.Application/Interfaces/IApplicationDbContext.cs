@@ -24,5 +24,8 @@ DbSet<Alert> Alerts { get; }
 DbSet<Intervention> Interventions { get; }
 DbSet<CaseNote> CaseNotes { get; }
 
+DbSet<AuditLog> AuditLogs { get; }
+DbSet<ResourceItem> ResourceItems { get; }
+
     Task<int> SaveChangesAsync(CancellationToken cancellationToken = default);
 }

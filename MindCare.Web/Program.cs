@@ -52,7 +52,12 @@ builder.Services.AddScoped<ISmsSender, DevSmsSender>();
 builder.Services.AddScoped<IAlertNotifier, SignalRAlertNotifier>();
 builder.Services.AddScoped<IAlertAndInterventionService, AlertAndInterventionService>();
 builder.Services.AddScoped<ReminderJobs>();
-
+builder.Services.AddScoped<AuditSaveChangesInterceptor>();
+builder.Services.AddDbContext<ApplicationDbContext>((sp, options) =>
+    options.UseSqlServer(connectionString)
+           .AddInterceptors(sp.GetRequiredService<AuditSaveChangesInterceptor>()));
+builder.Services.AddScoped<IDashboardService, DashboardService>();
+builder.Services.AddScoped<IReportExportService, ReportExportService>();
 // 6. Role-Based Authorization Policies
 builder.Services.AddAuthorization(options =>
 {

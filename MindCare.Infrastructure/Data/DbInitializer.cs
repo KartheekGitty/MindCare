@@ -198,6 +198,37 @@ public static class DbInitializer
             new RiskRule { QuestionnaireCode = "SCARED", RuleName = "SCARED High Risk Cutoff", ThresholdValue = 4, ResultingRiskLevel = RiskLevel.High, ClinicalValidationNote = "TO BE VALIDATED BY A CLINICIAN" }
         );
 
+        if (await context.ResourceItems.AnyAsync()) return;
+
+    context.ResourceItems.AddRange(
+        new ResourceItem
+        {
+            Title = "Tele-MANAS (National Mental Health Helpline - India)",
+            Category = "Helpline",
+            TargetAudience = "All",
+            Description = "24/7 free, confidential mental health support by the Government of India.",
+            ContactNumber = "14416 / 1-800-891-4416",
+            IsCrisisHelpline = true
+        },
+        new ResourceItem
+        {
+            Title = "CHILDLINE India",
+            Category = "Helpline",
+            TargetAudience = "Child",
+            Description = "24/7 emergency helpline for children in distress.",
+            ContactNumber = "1098",
+            IsCrisisHelpline = true
+        },
+        new ResourceItem
+        {
+            Title = "Box Breathing for Calmness",
+            Category = "CopingTip",
+            TargetAudience = "Child",
+            Description = "Breathe in for 4 seconds, hold for 4, breathe out for 4, hold for 4. Repeat 4 times.",
+            IsCrisisHelpline = false
+        }
+    );
+
         await context.SaveChangesAsync();
     }
 }

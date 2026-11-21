@@ -36,6 +36,9 @@ public class ApplicationDbContext : IdentityDbContext<ApplicationUser>, IApplica
     public DbSet<Alert> Alerts => Set<Alert>();
     public DbSet<Intervention> Interventions => Set<Intervention>();
     public DbSet<CaseNote> CaseNotes => Set<CaseNote>();
+    // Phase 6: Audit Logs & Resources
+public DbSet<AuditLog> AuditLogs => Set<AuditLog>();
+public DbSet<ResourceItem> ResourceItems => Set<ResourceItem>();
 
     protected override void OnModelCreating(ModelBuilder builder)
     {
