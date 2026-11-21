@@ -32,6 +32,11 @@ public class ApplicationDbContext : IdentityDbContext<ApplicationUser>, IApplica
     public DbSet<MoodCheckin> MoodCheckins => Set<MoodCheckin>();
     public DbSet<RiskRule> RiskRules => Set<RiskRule>();
 
+    // Phase 5: Alerts, Interventions & Case Notes
+    public DbSet<Alert> Alerts => Set<Alert>();
+    public DbSet<Intervention> Interventions => Set<Intervention>();
+    public DbSet<CaseNote> CaseNotes => Set<CaseNote>();
+
     protected override void OnModelCreating(ModelBuilder builder)
     {
         base.OnModelCreating(builder);
@@ -71,7 +76,7 @@ public class ApplicationDbContext : IdentityDbContext<ApplicationUser>, IApplica
             .HasForeignKey(c => c.ChildId)
             .OnDelete(DeleteBehavior.Cascade);
 
-        // Phase 3: Assessment relationships (Restrict to avoid SQL Server cascade conflicts)
+        // Phase 3: Assessment relationships
         builder.Entity<Response>()
             .HasOne(r => r.Question)
             .WithMany()
@@ -89,6 +94,19 @@ public class ApplicationDbContext : IdentityDbContext<ApplicationUser>, IApplica
             .HasOne(m => m.Child)
             .WithMany()
             .HasForeignKey(m => m.ChildId)
+            .OnDelete(DeleteBehavior.Cascade);
+
+        // Phase 5: Alerts & Interventions
+        builder.Entity<Intervention>()
+            .HasOne(i => i.Child)
+            .WithMany()
+            .HasForeignKey(i => i.ChildId)
+            .OnDelete(DeleteBehavior.Restrict);
+
+        builder.Entity<Intervention>()
+            .HasOne(i => i.Alert)
+            .WithMany(a => a.Interventions)
+            .HasForeignKey(i => i.AlertId)
             .OnDelete(DeleteBehavior.Cascade);
     }
 }

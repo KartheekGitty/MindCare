@@ -155,6 +155,47 @@ namespace MindCare.Infrastructure.Migrations
                     b.ToTable("AspNetUserTokens", (string)null);
                 });
 
+            modelBuilder.Entity("MindCare.Domain.Entities.Alert", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid?>("AssessmentId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("AssignedCounselorUserId")
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<Guid>("ChildId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<bool>("IsUrgentSelfHarm")
+                        .HasColumnType("bit");
+
+                    b.Property<string>("ReasonSummary")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<DateTime?>("ResolvedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<int>("RiskLevel")
+                        .HasColumnType("int");
+
+                    b.Property<int>("Status")
+                        .HasColumnType("int");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ChildId");
+
+                    b.ToTable("Alerts");
+                });
+
             modelBuilder.Entity("MindCare.Domain.Entities.Assessment", b =>
                 {
                     b.Property<Guid>("Id")
@@ -210,6 +251,36 @@ namespace MindCare.Infrastructure.Migrations
                     b.HasIndex("AssessmentId");
 
                     b.ToTable("AssessmentScores");
+                });
+
+            modelBuilder.Entity("MindCare.Domain.Entities.CaseNote", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("AuthorUserId")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<Guid>("ChildId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("Content")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<bool>("IsConfidential")
+                        .HasColumnType("bit");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ChildId");
+
+                    b.ToTable("CaseNotes");
                 });
 
             modelBuilder.Entity("MindCare.Domain.Entities.Child", b =>
@@ -340,6 +411,48 @@ namespace MindCare.Infrastructure.Migrations
                     b.HasKey("Id");
 
                     b.ToTable("Guardians");
+                });
+
+            modelBuilder.Entity("MindCare.Domain.Entities.Intervention", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("AlertId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("ChildId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("CreatedByUserId")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<DateTime?>("FollowUpDate")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("Notes")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<int>("Type")
+                        .HasColumnType("int");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("AlertId");
+
+                    b.HasIndex("ChildId");
+
+                    b.ToTable("Interventions");
                 });
 
             modelBuilder.Entity("MindCare.Domain.Entities.MoodCheckin", b =>
@@ -656,6 +769,17 @@ namespace MindCare.Infrastructure.Migrations
                         .IsRequired();
                 });
 
+            modelBuilder.Entity("MindCare.Domain.Entities.Alert", b =>
+                {
+                    b.HasOne("MindCare.Domain.Entities.Child", "Child")
+                        .WithMany()
+                        .HasForeignKey("ChildId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Child");
+                });
+
             modelBuilder.Entity("MindCare.Domain.Entities.Assessment", b =>
                 {
                     b.HasOne("MindCare.Domain.Entities.Child", "Child")
@@ -684,6 +808,17 @@ namespace MindCare.Infrastructure.Migrations
                         .IsRequired();
 
                     b.Navigation("Assessment");
+                });
+
+            modelBuilder.Entity("MindCare.Domain.Entities.CaseNote", b =>
+                {
+                    b.HasOne("MindCare.Domain.Entities.Child", "Child")
+                        .WithMany()
+                        .HasForeignKey("ChildId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Child");
                 });
 
             modelBuilder.Entity("MindCare.Domain.Entities.Child", b =>
@@ -752,6 +887,25 @@ namespace MindCare.Infrastructure.Migrations
                     b.Navigation("Guardian");
                 });
 
+            modelBuilder.Entity("MindCare.Domain.Entities.Intervention", b =>
+                {
+                    b.HasOne("MindCare.Domain.Entities.Alert", "Alert")
+                        .WithMany("Interventions")
+                        .HasForeignKey("AlertId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("MindCare.Domain.Entities.Child", "Child")
+                        .WithMany()
+                        .HasForeignKey("ChildId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("Alert");
+
+                    b.Navigation("Child");
+                });
+
             modelBuilder.Entity("MindCare.Domain.Entities.MoodCheckin", b =>
                 {
                     b.HasOne("MindCare.Domain.Entities.Child", "Child")
@@ -802,6 +956,11 @@ namespace MindCare.Infrastructure.Migrations
                     b.Navigation("Assessment");
 
                     b.Navigation("Question");
+                });
+
+            modelBuilder.Entity("MindCare.Domain.Entities.Alert", b =>
+                {
+                    b.Navigation("Interventions");
                 });
 
             modelBuilder.Entity("MindCare.Domain.Entities.Assessment", b =>

@@ -20,5 +20,9 @@ DbSet<AssessmentScore> AssessmentScores { get; }
 DbSet<MoodCheckin> MoodCheckins { get; }
 DbSet<RiskRule> RiskRules { get; }
 
+DbSet<Alert> Alerts { get; }
+DbSet<Intervention> Interventions { get; }
+DbSet<CaseNote> CaseNotes { get; }
+
     Task<int> SaveChangesAsync(CancellationToken cancellationToken = default);
 }

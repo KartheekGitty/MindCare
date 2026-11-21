@@ -1,16 +1,22 @@
+using Hangfire;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using MindCare.Application.Interfaces;
 using MindCare.Application.Services;
 using MindCare.Domain.Enums;
 using MindCare.Infrastructure.Data;
+using MindCare.Infrastructure.Jobs;
+using MindCare.Infrastructure.Services;
 using MindCare.Web.Components;
+using MindCare.Web.Hubs;
+using MindCare.Web.Services;
 
 var builder = WebApplication.CreateBuilder(args);
 
-// 1. Blazor Server UI
+// 1. Blazor Server UI & SignalR
 builder.Services.AddRazorComponents()
     .AddInteractiveServerComponents();
+builder.Services.AddSignalR();
 
 // 2. Database Context (SQL Server)
 var connectionString = builder.Configuration.GetConnectionString("DefaultConnection")
@@ -19,7 +25,11 @@ var connectionString = builder.Configuration.GetConnectionString("DefaultConnect
 builder.Services.AddDbContext<ApplicationDbContext>(options =>
     options.UseSqlServer(connectionString));
 
-// 3. ASP.NET Core Identity with Roles
+// 3. Hangfire Background Jobs
+builder.Services.AddHangfire(cfg => cfg.UseSqlServerStorage(connectionString));
+builder.Services.AddHangfireServer();
+
+// 4. ASP.NET Core Identity with Roles
 builder.Services.AddIdentity<ApplicationUser, IdentityRole>(options =>
 {
     options.Password.RequireDigit = true;
@@ -29,7 +39,7 @@ builder.Services.AddIdentity<ApplicationUser, IdentityRole>(options =>
 .AddEntityFrameworkStores<ApplicationDbContext>()
 .AddDefaultTokenProviders();
 
-// 4. Application Services (Dependency Injection)
+// 5. Application & Infrastructure Services (Dependency Injection)
 builder.Services.AddScoped<IApplicationDbContext>(sp => sp.GetRequiredService<ApplicationDbContext>());
 builder.Services.AddScoped<IConsentService, ConsentService>();
 builder.Services.AddScoped<ISchoolManagementService, SchoolManagementService>();
@@ -37,8 +47,13 @@ builder.Services.AddScoped<IScoringService, ScoringService>();
 builder.Services.AddScoped<IAssessmentService, AssessmentService>();
 builder.Services.AddScoped<IMoodCheckinService, MoodCheckinService>();
 builder.Services.AddScoped<IRiskEngine, RiskEngine>();
+builder.Services.AddScoped<IEmailSender, DevEmailSender>();
+builder.Services.AddScoped<ISmsSender, DevSmsSender>();
+builder.Services.AddScoped<IAlertNotifier, SignalRAlertNotifier>();
+builder.Services.AddScoped<IAlertAndInterventionService, AlertAndInterventionService>();
+builder.Services.AddScoped<ReminderJobs>();
 
-// 5. Role-Based Authorization Policies
+// 6. Role-Based Authorization Policies
 builder.Services.AddAuthorization(options =>
 {
     options.AddPolicy("AdminOnly", p => p.RequireRole(nameof(UserRole.Admin)));
@@ -50,10 +65,10 @@ builder.Services.AddAuthorization(options =>
 
 var app = builder.Build();
 
-// 6. Run Migrations & Seed Database on Startup
+// 7. Run Migrations & Seed Database on Startup
 await DbInitializer.SeedAsync(app.Services);
 
-// 7. HTTP Request Pipeline
+// 8. HTTP Request Pipeline
 if (!app.Environment.IsDevelopment())
 {
     app.UseExceptionHandler("/Error", createScopeForErrors: true);
@@ -66,6 +81,20 @@ app.UseAntiforgery();
 
 app.UseAuthentication();
 app.UseAuthorization();
+
+// 9. SignalR Hub, Hangfire Dashboard & Recurring Jobs
+app.MapHub<AlertHub>("/hubs/alerts");
+app.UseHangfireDashboard("/hangfire");
+
+RecurringJob.AddOrUpdate<ReminderJobs>(
+    "weekly-assessments",
+    j => j.SendScheduledAssessmentRemindersAsync(),
+    Cron.Weekly);
+
+RecurringJob.AddOrUpdate<ReminderJobs>(
+    "daily-followups",
+    j => j.SendInterventionFollowUpRemindersAsync(),
+    Cron.Daily);
 
 app.MapRazorComponents<App>()
     .AddInteractiveServerRenderMode();
