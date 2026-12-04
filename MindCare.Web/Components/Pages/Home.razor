@@ -1,119 +1,329 @@
 ﻿@page "/"
 @rendermode InteractiveServer
 
+@using System.Security.Claims
 @using Microsoft.EntityFrameworkCore
+@using Microsoft.Extensions.Localization
 @using MindCare.Application.Interfaces
+@using MindCare.Application.Services
+@using MindCare.Domain.Entities
 @using MindCare.Domain.Enums
 @using MindCare.Web.Components.Shared
+@using MindCare.Web.Resources
 
 @inject IApplicationDbContext Db
+@inject IConsentService ConsentService
+@inject AuthenticationStateProvider AuthenticationStateProvider
+@inject IStringLocalizer<SharedResource> L
+@inject IHostEnvironment Env
 
-<PageTitle>MindCare — Home</PageTitle>
+<PageTitle>MindCare — Child Mental Health Surveillance &amp; Early Support</PageTitle>
 
-<!-- Hero Banner -->
-<div class="mc-hero shadow-sm mb-4">
-    <div class="row align-items-center">
-        <div class="col-lg-8">
-            <h1 class="fw-bold mb-2">MindCare Well-Being Portal</h1>
-            <p class="mb-0 opacity-90">
-                Proactive, privacy-first mental health screening for schools, parents, and counselors.
-                Early detection with a human counselor always in the loop.
-            </p>
-        </div>
-        <div class="col-lg-4 text-lg-end mt-3 mt-lg-0">
-            <a href="counselor/alerts" class="btn btn-light fw-semibold me-2">Open Alert Queue</a>
-            <a href="dashboard/anonymized" class="btn btn-outline-light fw-semibold">View Trends</a>
+<section class="mc-hero mb-4">
+    <div>
+        <span class="mc-eyebrow">@T("Hero_Eyebrow", "Child Mental Health Surveillance & Early Support")</span>
+        <h1>@T("Hero_Title", "Early screening. Human-led care.")</h1>
+        <p>@T("Hero_Subtitle", "MindCare helps schools, parents, and counselors track student well-being, detect emotional distress early, and coordinate timely human interventions—screening and flagging only, never diagnosing.")</p>
+        <div class="mc-hero-actions">
+            <a href="#daily-checkin" class="btn mc-btn-primary">Start Daily Check-In</a>
+            <a href="/resources" class="btn mc-btn-ghost">Crisis Helplines &amp; Resources</a>
         </div>
     </div>
-</div>
 
-<!-- Live Overview Stats -->
-<div class="row g-3 mb-4">
-    <div class="col-md-4">
-        <div class="mc-card p-3">
-            <div class="small text-muted text-uppercase fw-semibold">Enrolled Students</div>
-            <div class="mc-stat-value">@TotalChildren</div>
-            <div class="small text-muted">AES-256 encrypted profiles</div>
+    <div class="mc-hero-badge-panel">
+        <div class="mc-hero-badge-row">
+            <span>Privacy Standard</span>
+            <strong>DPDP Act 2023</strong>
+        </div>
+        <div class="mc-hero-badge-row">
+            <span>Data Encryption</span>
+            <strong>AES-256 At Rest</strong>
+        </div>
+        <div class="mc-hero-badge-row">
+            <span>Screening Tools</span>
+            <strong>SDQ &middot; PHQ-A &middot; PSC-17 &middot; SCARED</strong>
+        </div>
+        <div class="mc-hero-badge-row">
+            <span>Crisis Support</span>
+            <strong>Tele-MANAS 14416</strong>
         </div>
     </div>
-    <div class="col-md-4">
-        <div class="mc-card p-3">
-            <div class="small text-muted text-uppercase fw-semibold">Active Counselor Alerts</div>
-            <div class="mc-stat-value text-danger">@ActiveAlerts</div>
-            <div class="small text-muted">Real-time SignalR monitoring</div>
-        </div>
-    </div>
-    <div class="col-md-4">
-        <div class="mc-card p-3">
-            <div class="small text-muted text-uppercase fw-semibold">Screening Instruments</div>
-            <div class="mc-stat-value">@ActiveQuestionnaires</div>
-            <div class="small text-muted">SDQ, PHQ-A, PSC-17, SCARED</div>
-        </div>
-    </div>
-</div>
+</section>
 
-<!-- Main Two-Column Content -->
-<div class="row g-4">
-    <div class="col-lg-7">
-        <div class="mc-card p-4 h-100">
-            <div class="d-flex flex-wrap justify-content-between align-items-center mb-3 gap-2">
+@if (Env.IsDevelopment())
+{
+    <section class="mb-4" aria-label="Role Portals">
+        <div class="d-flex flex-wrap justify-content-between align-items-end gap-2 mb-3">
+            <div>
+                <span class="mc-section-kicker">5 Role Portals</span>
+                <h2 class="h4 fw-bold mb-0">Choose a role to present</h2>
+            </div>
+            <small class="text-muted">Direct 1-click links &mdash; no manual login needed</small>
+        </div>
+
+        <div class="mc-role-grid">
+            <a class="mc-role-card @(IsGuardian ? "active" : "")" href="/parent" data-enhance-nav="false">
+                <span class="mc-role-tag">1 &middot; Parent</span>
+                <strong>Guardian Consent</strong>
+                <small>Grant verifiable DPDP parental consent, view child progress &amp; parent forms.</small>
+                <span class="mc-role-url">/parent &rarr;</span>
+            </a>
+
+            <a class="mc-role-card @(IsStudent ? "active" : "")" href="/student" data-enhance-nav="false">
+                <span class="mc-role-tag">2 &middot; Student</span>
+                <strong>Daily Check-In</strong>
+                <small>Age-banded mood check-in &amp; SDQ / PHQ-A / SCARED screenings.</small>
+                <span class="mc-role-url">/student &rarr;</span>
+            </a>
+
+            <a class="mc-role-card @(IsTeacher ? "active" : "")" href="/teacher" data-enhance-nav="false">
+                <span class="mc-role-tag">3 &middot; Teacher</span>
+                <strong>Class Roster</strong>
+                <small>View consent &amp; Needs Attention flag only (never private answers).</small>
+                <span class="mc-role-url">/teacher &rarr;</span>
+            </a>
+
+            <a class="mc-role-card @(IsCounselor ? "active" : "")" href="/counselor" data-enhance-nav="false">
+                <span class="mc-role-tag">4 &middot; Counselor</span>
+                <strong>Alert Queue</strong>
+                <small>Triage Critical/High flags, assign interventions &amp; write encrypted notes.</small>
+                <span class="mc-role-url">/counselor &rarr;</span>
+            </a>
+
+            <a class="mc-role-card @(IsAdmin ? "active" : "")" href="/admin" data-enhance-nav="false">
+                <span class="mc-role-tag">5 &middot; Admin</span>
+                <strong>School &amp; Reports</strong>
+                <small>Manage schools, thresholds, audit logs &amp; anonymized PDF/Excel exports.</small>
+                <span class="mc-role-url">/admin &rarr;</span>
+            </a>
+        </div>
+    </section>
+}
+
+<section class="mc-stat-grid mb-4" aria-label="Program snapshot">
+    <article class="mc-stat-card">
+        <div class="mc-stat-icon mc-stat-icon-teal" aria-hidden="true">ST</div>
+        <div>
+            <span>Students enrolled</span>
+            <strong>@TotalChildren</strong>
+        </div>
+    </article>
+    <article class="mc-stat-card">
+        <div class="mc-stat-icon mc-stat-icon-coral" aria-hidden="true">AL</div>
+        <div>
+            <span>Active counselor alerts</span>
+            <strong>@ActiveAlerts</strong>
+        </div>
+    </article>
+    <article class="mc-stat-card">
+        <div class="mc-stat-icon mc-stat-icon-blue" aria-hidden="true">SQ</div>
+        <div>
+            <span>Active screening tools</span>
+            <strong>@ActiveQuestionnaires</strong>
+        </div>
+    </article>
+</section>
+
+<section class="row g-4">
+    <div class="col-lg-7" id="daily-checkin">
+        <article class="mc-panel h-100">
+            <div class="mc-panel-header">
                 <div>
-                    <h4 class="fw-bold mb-0">Daily Mood Check-In</h4>
-                    <small class="text-muted">Age-banded interface adapts automatically to student age</small>
-                </div>
-                <div class="btn-group btn-group-sm" role="group">
-                    <button class="btn @(demoAge <= 9 ? "btn-primary" : "btn-outline-primary")" @onclick="() => demoAge = 8">
-                        Ages 4–9 (Emoji)
-                    </button>
-                    <button class="btn @(demoAge >= 10 ? "btn-primary" : "btn-outline-primary")" @onclick="() => demoAge = 13">
-                        Ages 10+ (Text)
-                    </button>
+                    <span class="mc-section-kicker">Daily reflection</span>
+                    <h2>@T("Checkin_Title", "Your daily check-in")</h2>
                 </div>
             </div>
+            <div class="mc-checkin-wrap">
+                @if (IsStudent && LinkedChildren.Count > 0)
+                {
+                    <div class="mb-3">
+                        <label class="form-label fw-semibold" for="checkinStudent">Student taking this check-in</label>
+                        <select id="checkinStudent" class="form-select" value="@SelectedChildId" @onchange="OnStudentChangedAsync">
+                            @foreach (var child in LinkedChildren)
+                            {
+                                <option value="@child.Id">@child.FullName — @child.Classroom.Name</option>
+                            }
+                        </select>
+                    </div>
+                }
 
-            <div class="d-flex justify-content-center">
-                <AgeBandedMoodCheckin ChildId="@Guid.NewGuid()" ChildAge="@demoAge" />
+                @if (IsStudent && SelectedChild is not null)
+                {
+                    <AgeBandedMoodCheckin @key="SelectedChild.Id"
+                                          ChildId="@SelectedChild.Id"
+                                          StudentUserId="@StudentUserId"
+                                          ChildAge="@SelectedChild.Age"
+                                          HasActiveConsentAndAssent="@HasActiveConsentAndAssent" />
+                }
+                else if (IsStudent)
+                {
+                    <div class="mc-checkin-gate">
+                        <h3>No student record is linked to this account</h3>
+                        <p>Ask your school administrator to link this student account before starting a check-in.</p>
+                    </div>
+                }
+                else if (IsGuardian)
+                {
+                    <div class="mc-checkin-gate">
+                        <span class="mc-action-icon mc-action-blue" aria-hidden="true">&#10003;</span>
+                        <h3>Signed in as Parent / Guardian</h3>
+                        <p>Grant verifiable parental consent first, then open <strong>/student</strong> to test the student check-in.</p>
+                        <div class="d-grid gap-2">
+                            <a class="btn mc-save-button" href="/consent">Open Guardian Consent</a>
+                            <a class="btn btn-outline-secondary" href="/screenings">Complete Parent Screening</a>
+                        </div>
+                    </div>
+                }
+                else if (IsTeacher)
+                {
+                    <div class="mc-checkin-gate">
+                        <span class="mc-action-icon mc-action-blue" aria-hidden="true">TR</span>
+                        <h3>Signed in as Teacher</h3>
+                        <p>Review classroom consent and attention flags without accessing raw student responses.</p>
+                        <div class="d-grid gap-2">
+                            <a class="btn mc-save-button" href="/teacher/roster">Open Class Roster</a>
+                            <a class="btn btn-outline-secondary" href="/screenings">Submit Teacher Observation</a>
+                        </div>
+                    </div>
+                }
+                else if (IsCounselor)
+                {
+                    <div class="mc-checkin-gate">
+                        <span class="mc-action-icon mc-action-coral" aria-hidden="true">!</span>
+                        <h3>Signed in as Counselor</h3>
+                        <p>Review flagged alerts, assign human-led interventions, and record AES-encrypted case notes.</p>
+                        <div class="d-grid gap-2">
+                            <a class="btn mc-save-button" href="/counselor/alerts">Open Alert Queue</a>
+                            <a class="btn btn-outline-secondary" href="/progress">Multi-Informant Progress</a>
+                        </div>
+                    </div>
+                }
+                else if (IsAdmin)
+                {
+                    <div class="mc-checkin-gate">
+                        <span class="mc-action-icon mc-action-teal" aria-hidden="true">AD</span>
+                        <h3>Signed in as Administrator</h3>
+                        <p>Manage schools, classrooms, risk rules, anonymized exports, and compliance audit logs.</p>
+                        <div class="d-grid gap-2">
+                            <a class="btn mc-save-button" href="/admin/accounts">Open Admin Setup</a>
+                            <a class="btn btn-outline-secondary" href="/dashboard/anonymized">View Anonymized Insights</a>
+                        </div>
+                    </div>
+                }
+                else
+                {
+                    <div class="mc-checkin-gate">
+                        <span class="mc-action-icon mc-action-teal" aria-hidden="true">&#9829;</span>
+                        <h3>Open the Student Portal to check in</h3>
+                        <p>Click <strong>/student</strong> above to launch the linked student check-in view.</p>
+                        <a class="btn mc-save-button" href="/student" data-enhance-nav="false">Open Student Portal</a>
+                    </div>
+                }
             </div>
-        </div>
+        </article>
     </div>
 
     <div class="col-lg-5">
-        <div class="mc-card p-4 h-100 d-flex flex-column justify-content-between">
-            <div>
-                <h4 class="fw-bold mb-3">Quick Navigation</h4>
-                <div class="list-group list-group-flush">
-                    <a href="counselor/alerts" class="list-group-item list-group-item-action px-0 py-3">
-                        <div class="fw-semibold">Counselor Alert Queue</div>
-                        <small class="text-muted">Review flagged cases &amp; receive live SignalR notifications</small>
-                    </a>
-                    <a href="dashboard/anonymized" class="list-group-item list-group-item-action px-0 py-3">
-                        <div class="fw-semibold">Anonymized Trends &amp; Exports</div>
-                        <small class="text-muted">School/class analytics (min group 5) with PDF &amp; Excel downloads</small>
-                    </a>
-                    <a href="resources" class="list-group-item list-group-item-action px-0 py-3">
-                        <div class="fw-semibold">Resources &amp; Crisis Helplines</div>
-                        <small class="text-muted">Coping strategies, Tele-MANAS (14416), and CHILDLINE (1098)</small>
-                    </a>
+        <article class="mc-panel h-100">
+            <div class="mc-panel-header">
+                <div>
+                    <span class="mc-section-kicker">Architecture &amp; Ethics</span>
+                    <h2>How MindCare works</h2>
                 </div>
             </div>
 
-            <div class="alert alert-success bg-opacity-10 border-0 mt-3 mb-0 small">
-                <strong>Privacy Guarantee:</strong> No assessment or check-in is collected without verifiable guardian consent and child assent.
+            <ul class="list-unstyled d-grid gap-3 mb-4 small">
+                <li class="d-flex gap-2">
+                    <span class="badge bg-success-subtle text-success-emphasis align-self-start">DPDP 2023</span>
+                    <span><strong>Two-party consent gatekeeper:</strong> Assessments and mood check-ins are blocked until both Guardian consent and Student assent are active.</span>
+                </li>
+                <li class="d-flex gap-2">
+                    <span class="badge bg-danger-subtle text-danger-emphasis align-self-start">Risk Engine</span>
+                    <span><strong>Explainable 3-tier flagging:</strong> Self-harm &rarr; Critical; Score &ge; threshold &rarr; High; 3-entry declining mood &rarr; Moderate. Never diagnoses.</span>
+                </li>
+                <li class="d-flex gap-2">
+                    <span class="badge bg-primary-subtle text-primary-emphasis align-self-start">AES-256</span>
+                    <span><strong>Encrypted &amp; minimized:</strong> Student names, mood notes, and counselor case notes are encrypted at rest; classes &lt; 5 students are suppressed in reports.</span>
+                </li>
+                <li class="d-flex gap-2">
+                    <span class="badge bg-warning-subtle text-warning-emphasis align-self-start">Helplines</span>
+                    <span><strong>Always-on crisis support:</strong> Persistent help button showing <strong>Tele-MANAS (14416)</strong> and <strong>CHILDLINE (1098)</strong>.</span>
+                </li>
+            </ul>
+
+            <div class="mc-privacy-note">
+                <span aria-hidden="true">&#10003;</span>
+                <p><strong>Clean Architecture (.NET)</strong>Domain, Application (FluentValidation + RiskEngine), Infrastructure (EF Core, SQL Server, QuestPDF, ClosedXML, Hangfire), and Blazor Server + SignalR + Chart.js.</p>
             </div>
-        </div>
+        </article>
     </div>
-</div>
+</section>
 
 @code {
-    private int demoAge = 8;
     private int TotalChildren;
     private int ActiveAlerts;
     private int ActiveQuestionnaires;
+    private bool IsStudent;
+    private bool IsGuardian;
+    private bool IsTeacher;
+    private bool IsCounselor;
+    private bool IsAdmin;
+    private bool HasActiveConsentAndAssent;
+    private readonly List<Child> LinkedChildren = new();
+    private Guid SelectedChildId;
+    private string StudentUserId = string.Empty;
+    private Child? SelectedChild => LinkedChildren.FirstOrDefault(child => child.Id == SelectedChildId);
+
+    private string T(string key, string fallback)
+    {
+        var localized = L[key];
+        return localized.ResourceNotFound || localized.Value == key ? fallback : localized.Value;
+    }
 
     protected override async Task OnInitializedAsync()
     {
         TotalChildren = await Db.Children.CountAsync();
         ActiveAlerts = await Db.Alerts.CountAsync(a => a.Status != AlertStatus.Resolved);
         ActiveQuestionnaires = await Db.Questionnaires.CountAsync(q => q.IsActive);
+
+        var state = await AuthenticationStateProvider.GetAuthenticationStateAsync();
+        var user = state.User;
+
+        IsStudent = user.IsInRole(nameof(UserRole.Child));
+        IsGuardian = user.IsInRole(nameof(UserRole.Guardian));
+        IsTeacher = user.IsInRole(nameof(UserRole.Teacher));
+        IsCounselor = user.IsInRole(nameof(UserRole.Counselor));
+        IsAdmin = user.IsInRole(nameof(UserRole.Admin));
+
+        if (IsStudent)
+        {
+            StudentUserId = user.FindFirstValue(ClaimTypes.NameIdentifier) ?? string.Empty;
+            if (!string.IsNullOrWhiteSpace(StudentUserId))
+            {
+                var children = await Db.Children
+                    .Where(child => child.UserId == StudentUserId)
+                    .Include(child => child.Classroom)
+                    .ToListAsync();
+                LinkedChildren.AddRange(children.OrderBy(child => child.FullName));
+                if (LinkedChildren.Count > 0)
+                {
+                    SelectedChildId = LinkedChildren[0].Id;
+                    HasActiveConsentAndAssent = await ConsentService.HasActiveConsentAndAssentAsync(SelectedChildId);
+                }
+            }
+        }
+    }
+
+    private async Task OnStudentChangedAsync(ChangeEventArgs e)
+    {
+        if (Guid.TryParse(e.Value?.ToString(), out var childId)
+            && LinkedChildren.Any(child => child.Id == childId))
+        {
+            SelectedChildId = childId;
+            HasActiveConsentAndAssent = false;
+            var hasActiveConsentAndAssent = await ConsentService.HasActiveConsentAndAssentAsync(childId);
+            if (SelectedChildId == childId)
+                HasActiveConsentAndAssent = hasActiveConsentAndAssent;
+        }
     }
 }

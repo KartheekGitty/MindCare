@@ -1,0 +1,418 @@
+@page "/consent"
+@rendermode InteractiveServer
+@attribute [Authorize]
+
+@using System.Security.Claims
+@using Microsoft.AspNetCore.Authorization
+@using Microsoft.AspNetCore.Components.Authorization
+@using Microsoft.EntityFrameworkCore
+@using MindCare.Application.Interfaces
+@using MindCare.Application.Services
+@using MindCare.Domain.Entities
+@using MindCare.Domain.Enums
+
+@inject AuthenticationStateProvider AuthenticationStateProvider
+@inject IApplicationDbContext Db
+@inject IConsentService ConsentService
+@inject ILogger<Consent> Logger
+@inject IHostEnvironment Env
+
+<PageTitle>Consent &amp; assent — MindCare</PageTitle>
+
+<section class="mc-page-heading mb-4">
+    <span class="mc-section-kicker">Privacy and choice</span>
+    <h1 class="fw-bold mb-1">Consent &amp; assent</h1>
+    <p class="text-muted mb-0">Check-ins are available only when an enrolled guardian and the student have both agreed.</p>
+</section>
+
+<div class="mc-consent-principle mb-4">
+    <span aria-hidden="true">✓</span>
+    <p><strong>Two separate choices</strong>A guardian's consent never replaces a student's assent. Either can be withdrawn, and check-ins stop until both are active again.</p>
+</div>
+
+@if (!string.IsNullOrWhiteSpace(StatusMessage))
+{
+    <div class="alert alert-success" role="status">@StatusMessage</div>
+}
+@if (!string.IsNullOrWhiteSpace(ErrorMessage))
+{
+    <div class="alert alert-danger" role="alert">@ErrorMessage</div>
+}
+
+@if (IsLoading)
+{
+    <div class="mc-panel"><p class="mb-0 text-muted">Loading your consent information…</p></div>
+}
+else if (IsGuardian)
+{
+    @if (GuardianRows.Count == 0)
+    {
+        <div class="mc-panel">
+            <h2 class="h5">No student is linked to this account</h2>
+            <p class="text-muted mb-0">Contact your school administrator to verify and link your guardian account.</p>
+        </div>
+    }
+    else
+    {
+        <section class="mc-panel mb-4" aria-labelledby="guardianStudentSelectionHeading">
+            <span class="mc-section-kicker">Parent portal</span>
+            <h2 id="guardianStudentSelectionHeading" class="h4">Select a student for consent</h2>
+            <p class="text-muted">Choose one linked student below. Guardian consent is recorded separately for each student.</p>
+            @if (Env.IsDevelopment())
+            {
+                <p class="small text-warning-emphasis">Prototype demo: this parent account is linked to the seeded students. Select a student to review or give consent.</p>
+            }
+
+            <div class="row g-3">
+                @foreach (var row in GuardianRows)
+                {
+                    <div class="col-sm-6 col-lg-4">
+                        <button type="button"
+                                class="btn text-start w-100 h-100 border rounded-3 p-3 @(SelectedGuardianChildId == row.ChildId ? "border-primary bg-primary-subtle" : "bg-white")"
+                                aria-pressed="@(SelectedGuardianChildId == row.ChildId)"
+                                disabled="@IsSaving"
+                                @onclick="() => SelectGuardianStudent(row.ChildId)">
+                            <strong class="d-block">@row.ChildName</strong>
+                            <span class="small text-muted d-block">@row.ClassName</span>
+                            <span class="badge @(row.GuardianConsentActive ? "text-bg-success" : "text-bg-secondary") mt-2">
+                                @(row.GuardianConsentActive ? "Consent active" : "Consent needed")
+                            </span>
+                        </button>
+                    </div>
+                }
+            </div>
+        </section>
+
+        @if (SelectedGuardianRow is null)
+        {
+            <div class="mc-panel">
+                <p class="mb-0 text-muted">Select a student above to review and manage their guardian consent.</p>
+            </div>
+        }
+        else
+        {
+            var row = SelectedGuardianRow!;
+            <article class="mc-panel mc-consent-card mb-3">
+                <div class="d-flex flex-wrap justify-content-between gap-3">
+                    <div>
+                        <span class="mc-section-kicker">Consent for selected student</span>
+                        <h2>@row.ChildName</h2>
+                        <p class="text-muted mb-3">@row.ClassName</p>
+                    </div>
+                    <span class="mc-consent-status @(row.GuardianConsentActive ? "active" : "pending")">
+                        @(row.GuardianConsentActive ? "Guardian consent active" : "Guardian consent needed")
+                    </span>
+                </div>
+
+                <div class="mc-consent-detail">
+                    <span>Student assent</span>
+                    <strong>@(row.ChildAssentActive ? "Recorded by the student's account" : "Waiting for the student")</strong>
+                </div>
+
+                <a class="btn btn-outline-secondary mt-3"
+                   href="@($"/screenings?childId={row.ChildId}")">
+                    Continue to parent screening for @row.ChildName
+                </a>
+
+                @if (row.GuardianConsentActive)
+                {
+                    <div class="form-check mc-consent-confirm">
+                        <InputCheckbox id="@($"withdraw-{row.ChildId}")" class="form-check-input" @bind-Value="row.ConfirmWithdrawal" />
+                        <label class="form-check-label" for="@($"withdraw-{row.ChildId}")">I want to withdraw my guardian consent for this student.</label>
+                    </div>
+                    <button class="btn btn-outline-danger mt-3"
+                            disabled="@(!row.ConfirmWithdrawal || IsSaving)"
+                            @onclick="() => RevokeGuardianConsentAsync(row)">
+                        Withdraw consent
+                    </button>
+                }
+                else
+                {
+                    <div class="form-check mc-consent-confirm">
+                        <InputCheckbox id="@($"guardian-consent-{row.ChildId}")" class="form-check-input" @bind-Value="row.Confirmed" />
+                        <label class="form-check-label" for="@($"guardian-consent-{row.ChildId}")">
+                            I am this student's verified guardian. I understand this enables private well-being check-ins, not diagnosis, and I consent to the student participating.
+                        </label>
+                    </div>
+                    <button class="btn mc-save-button mt-3"
+                            disabled="@(!row.Confirmed || IsSaving)"
+                            @onclick="() => GrantGuardianConsentAsync(row)">
+                        Confirm guardian consent
+                    </button>
+                }
+            </article>
+        }
+    }
+}
+else if (IsChild)
+{
+    @if (StudentRows.Count == 0)
+    {
+        <div class="mc-panel">
+            <h2 class="h5">No student records are linked to this account</h2>
+            <p class="text-muted mb-0">Contact your school administrator for help linking your student account.</p>
+        </div>
+    }
+    else
+    {
+        @foreach (var row in StudentRows)
+        {
+            <article class="mc-panel mc-consent-card mb-3">
+                <span class="mc-section-kicker">Student choice</span>
+                <h2>@row.ChildName</h2>
+                <p class="text-muted">@row.ClassName</p>
+                <p class="text-muted">You can choose whether this student takes part. Assent is recorded separately for each student.</p>
+                <div class="mc-consent-detail">
+                    <span>Guardian consent</span>
+                    <strong>@(row.GuardianConsentActive ? "Active" : "Not yet active")</strong>
+                </div>
+
+                @if (row.ChildAssentActive)
+                {
+                    <div class="mc-consent-status active mt-3">Assent is active</div>
+                    <div class="form-check mc-consent-confirm mt-3">
+                        <InputCheckbox id="@($"withdraw-assent-{row.ChildId}")" class="form-check-input" @bind-Value="row.ConfirmWithdrawal" />
+                        <label class="form-check-label" for="@($"withdraw-assent-{row.ChildId}")">I want this student to stop taking part in check-ins.</label>
+                    </div>
+                    <button class="btn btn-outline-danger mt-3"
+                            disabled="@(!row.ConfirmWithdrawal || IsSaving)"
+                            @onclick="() => RevokeChildAssentAsync(row)">
+                        Withdraw assent
+                    </button>
+                }
+                else
+                {
+                    <div class="form-check mc-consent-confirm mt-3">
+                        <InputCheckbox id="@($"student-assent-{row.ChildId}")" class="form-check-input" @bind-Value="row.Confirmed" />
+                        <label class="form-check-label" for="@($"student-assent-{row.ChildId}")">
+                            I understand this is a well-being check-in, not a test or diagnosis, and I want to take part as @row.ChildName.
+                        </label>
+                    </div>
+                    <button class="btn mc-save-button mt-3"
+                            disabled="@(!row.GuardianConsentActive || !row.Confirmed || IsSaving)"
+                            @onclick="() => GrantChildAssentAsync(row)">
+                        Agree for @row.ChildName
+                    </button>
+                }
+
+                @if (!row.GuardianConsentActive)
+                {
+                    <p class="small text-muted mt-3 mb-0">A verified guardian must provide consent before the student can assent or save a check-in.</p>
+                }
+            </article>
+        }
+    }
+}
+else
+{
+    <div class="mc-panel">
+        <h2 class="h5">This account cannot manage student consent</h2>
+        <p class="text-muted mb-0">Sign in with the linked guardian or student account. If you need access, contact your school administrator.</p>
+    </div>
+}
+
+@code {
+    private readonly List<GuardianConsentRow> GuardianRows = new();
+    private readonly List<GuardianConsentRow> StudentRows = new();
+    private Guid SelectedGuardianChildId;
+    private string? UserId;
+    private string? StatusMessage;
+    private string? ErrorMessage;
+    private bool IsGuardian;
+    private bool IsChild;
+    private bool IsLoading = true;
+    private bool IsSaving;
+    private GuardianConsentRow? SelectedGuardianRow =>
+        GuardianRows.FirstOrDefault(row => row.ChildId == SelectedGuardianChildId);
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            var state = await AuthenticationStateProvider.GetAuthenticationStateAsync();
+            var user = state.User;
+            UserId = user.FindFirstValue(ClaimTypes.NameIdentifier);
+            IsGuardian = user.IsInRole(nameof(UserRole.Guardian));
+            IsChild = user.IsInRole(nameof(UserRole.Child));
+
+            if (string.IsNullOrWhiteSpace(UserId))
+            {
+                ErrorMessage = "Your sign-in session could not be verified. Sign in again to manage consent.";
+                return;
+            }
+
+            if (IsGuardian)
+                await LoadGuardianRowsAsync();
+            else if (IsChild)
+                await LoadStudentRowsAsync();
+        }
+        finally
+        {
+            IsLoading = false;
+        }
+    }
+
+    private async Task LoadGuardianRowsAsync()
+    {
+        var guardian = await Db.Guardians.SingleOrDefaultAsync(candidate => candidate.UserId == UserId);
+        if (guardian is null)
+            return;
+
+        var children = await Db.ChildGuardians
+            .Where(link => link.GuardianId == guardian.Id)
+            .Select(link => new { link.ChildId, link.Child.FullName, link.Child.Classroom.Name })
+            .ToListAsync();
+
+        foreach (var child in children.OrderBy(child => child.FullName))
+        {
+            var consents = await ConsentService.GetChildConsentsAsync(child.ChildId);
+            GuardianRows.Add(new GuardianConsentRow
+            {
+                ChildId = child.ChildId,
+                ChildName = child.FullName,
+                ClassName = child.Name,
+                GuardianConsentActive = consents.Any(consent =>
+                    consent.GuardianId == guardian.Id
+                    && consent.Type == ConsentType.GuardianConsent
+                    && consent.RevokedOn is null),
+                ChildAssentActive = consents.Any(consent =>
+                    consent.Type == ConsentType.ChildAssent
+                    && consent.RevokedOn is null)
+            });
+        }
+    }
+
+    private void SelectGuardianStudent(Guid childId)
+    {
+        if (!GuardianRows.Any(row => row.ChildId == childId))
+            return;
+
+        SelectedGuardianChildId = childId;
+        StatusMessage = null;
+        ErrorMessage = null;
+    }
+
+    private async Task LoadStudentRowsAsync()
+    {
+        var children = await Db.Children
+            .Where(candidate => candidate.UserId == UserId)
+            .Select(candidate => new { candidate.Id, candidate.FullName, candidate.Classroom.Name })
+            .ToListAsync();
+
+        foreach (var child in children.OrderBy(child => child.FullName))
+        {
+            var consents = await ConsentService.GetChildConsentsAsync(child.Id);
+            StudentRows.Add(new GuardianConsentRow
+            {
+                ChildId = child.Id,
+                ChildName = child.FullName,
+                ClassName = child.Name,
+                GuardianConsentActive = await ConsentService.HasActiveGuardianConsentAsync(child.Id),
+                ChildAssentActive = consents.Any(consent =>
+                    consent.Type == ConsentType.ChildAssent
+                    && consent.RevokedOn is null)
+            });
+        }
+    }
+
+    private async Task GrantGuardianConsentAsync(GuardianConsentRow row)
+    {
+        if (!row.Confirmed || string.IsNullOrWhiteSpace(UserId))
+            return;
+
+        await RunConsentActionAsync(async () =>
+        {
+            await ConsentService.GrantGuardianConsentAsync(UserId, row.ChildId);
+            StatusMessage = "Guardian consent has been recorded. The student must provide their own assent.";
+            row.GuardianConsentActive = true;
+            row.Confirmed = false;
+        });
+    }
+
+    private async Task RevokeGuardianConsentAsync(GuardianConsentRow row)
+    {
+        if (!row.ConfirmWithdrawal || string.IsNullOrWhiteSpace(UserId))
+            return;
+
+        await RunConsentActionAsync(async () =>
+        {
+            await ConsentService.RevokeGuardianConsentAsync(UserId, row.ChildId);
+            StatusMessage = "Your guardian consent has been withdrawn. Check-ins require an active guardian consent and student assent.";
+            row.GuardianConsentActive = false;
+            row.ConfirmWithdrawal = false;
+            var consents = await ConsentService.GetChildConsentsAsync(row.ChildId);
+            row.ChildAssentActive = consents.Any(consent =>
+                consent.Type == ConsentType.ChildAssent
+                && consent.RevokedOn is null);
+        });
+    }
+
+    private async Task GrantChildAssentAsync(GuardianConsentRow row)
+    {
+        if (!row.Confirmed || string.IsNullOrWhiteSpace(UserId))
+            return;
+
+        await RunConsentActionAsync(async () =>
+        {
+            await ConsentService.GrantChildAssentAsync(UserId, row.ChildId);
+            StatusMessage = $"Assent has been recorded for {row.ChildName}. This student can now take a check-in.";
+            row.Confirmed = false;
+            row.ChildAssentActive = true;
+        });
+    }
+
+    private async Task RevokeChildAssentAsync(GuardianConsentRow row)
+    {
+        if (!row.ConfirmWithdrawal || string.IsNullOrWhiteSpace(UserId))
+            return;
+
+        await RunConsentActionAsync(async () =>
+        {
+            await ConsentService.RevokeChildAssentAsync(UserId, row.ChildId);
+            StatusMessage = $"Assent has been withdrawn for {row.ChildName}. New check-ins are now blocked.";
+            row.ConfirmWithdrawal = false;
+            row.ChildAssentActive = false;
+        });
+    }
+
+    private async Task RunConsentActionAsync(Func<Task> action)
+    {
+        ErrorMessage = null;
+        StatusMessage = null;
+        IsSaving = true;
+        try
+        {
+            await action();
+        }
+        catch (UnauthorizedAccessException)
+        {
+            ErrorMessage = "This account is no longer linked to that student. Ask your school administrator to review the account.";
+            Logger.LogWarning("A consent action was attempted for an account without a matching student link.");
+        }
+        catch (InvalidOperationException exception)
+        {
+            Logger.LogInformation(exception, "A consent action could not proceed because guardian consent is not active.");
+            ErrorMessage = "A verified guardian must provide consent before the student can agree to participate.";
+        }
+        catch (DbUpdateException exception)
+        {
+            Logger.LogError(exception, "Could not save a consent change.");
+            ErrorMessage = "Your consent change could not be saved. Please try again.";
+        }
+        finally
+        {
+            IsSaving = false;
+        }
+    }
+
+    private sealed class GuardianConsentRow
+    {
+        public Guid ChildId { get; set; }
+        public string ChildName { get; set; } = string.Empty;
+        public string ClassName { get; set; } = string.Empty;
+        public bool GuardianConsentActive { get; set; }
+        public bool ChildAssentActive { get; set; }
+        public bool Confirmed { get; set; }
+        public bool ConfirmWithdrawal { get; set; }
+    }
+}

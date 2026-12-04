@@ -1,7 +1,10 @@
 @page "/dashboard/anonymized"
 @rendermode InteractiveServer
+@attribute [Authorize(Policy = "StaffOrClinical")]
 
+@using Microsoft.AspNetCore.Authorization
 @using Microsoft.EntityFrameworkCore
+@using MindCare.Application.DTOs
 @using MindCare.Application.Interfaces
 @using MindCare.Application.Services
 @using MindCare.Domain.Entities
@@ -9,18 +12,24 @@
 
 @inject IDashboardService DashboardService
 @inject IApplicationDbContext Db
+@inject IHostEnvironment Env
+@inject IJSRuntime JS
 
 <PageTitle>Anonymized Trends Dashboard — MindCare</PageTitle>
 
-<div class="d-flex justify-content-between align-items-center mb-4">
+<div class="d-flex flex-wrap justify-content-between align-items-center gap-3 mb-4">
     <div>
-        <h2 class="mb-0">Anonymized Well-Being Trends</h2>
+        <span class="mc-section-kicker">Aggregate insights</span>
+        <h1 class="h2 fw-bold mb-1">Anonymized well-being trends</h1>
         <small class="text-muted">Privacy rule active: groups with fewer than 5 students are automatically suppressed.</small>
     </div>
 
-    <button class="btn btn-outline-primary" @onclick="SeedSampleScoresAsync">
-        + Seed Sample Scores (Dev Test)
-    </button>
+    @if (Env.IsDevelopment())
+    {
+        <button class="btn btn-outline-primary btn-sm" @onclick="SeedSampleScoresAsync">
+            + Seed Sample Scores (Dev)
+        </button>
+    }
 </div>
 
 @if (!string.IsNullOrEmpty(StatusMessage))
@@ -33,15 +42,15 @@
 
 @if (SchoolTrends.Count == 0)
 {
-    <div class="alert alert-light border">Loading dashboard data...</div>
+    <div class="mc-panel">No school data available.</div>
 }
 else
 {
     @foreach (var item in SchoolTrends)
     {
         <div class="card shadow-sm mb-4">
-            <div class="card-header bg-primary text-white d-flex justify-content-between align-items-center">
-                <h5 class="mb-0">@item.Trend.GroupName (School-Wide)</h5>
+            <div class="card-header bg-primary text-white d-flex flex-wrap justify-content-between align-items-center gap-2">
+                <h2 class="h5 mb-0">@item.Trend.GroupName (School-Wide)</h2>
                 <div>
                     <a class="btn btn-sm btn-light me-2" href="/api/reports/school/@item.SchoolId/pdf" target="_blank">
                         Download PDF
@@ -70,7 +79,7 @@ else
                     </div>
                 </div>
 
-                <h6 class="text-muted mt-3">Class-Level Breakdown</h6>
+                <h3 class="h6 text-muted mt-3">Class-Level Breakdown</h3>
                 <div class="table-responsive">
                     <table class="table table-bordered align-middle mb-0">
                         <thead class="table-light">
@@ -112,6 +121,14 @@ else
                         </tbody>
                     </table>
                 </div>
+
+                @if (item.ClassTrends.Any(c => !c.Trend.IsSuppressed))
+                {
+                    <div class="mt-4">
+                        <h3 class="h6 text-muted">Active Class Average Comparison</h3>
+                        <canvas id="@($"schoolChart-{item.SchoolId}")" height="90"></canvas>
+                    </div>
+                }
             </div>
         </div>
     }
@@ -120,13 +137,31 @@ else
 @code {
     private List<SchoolDashboardItem> SchoolTrends = new();
     private string? StatusMessage;
+    private bool ShouldRenderCharts;
 
     private record ClassDashboardItem(Guid ClassId, AnonymizedTrendDto Trend);
     private record SchoolDashboardItem(Guid SchoolId, AnonymizedTrendDto Trend, List<ClassDashboardItem> ClassTrends);
 
-    protected override async Task OnInitializedAsync()
+    protected override async Task OnInitializedAsync() => await LoadTrendsAsync();
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
     {
-        await LoadTrendsAsync();
+        if (!ShouldRenderCharts)
+            return;
+
+        ShouldRenderCharts = false;
+        foreach (var school in SchoolTrends)
+        {
+            var activeClasses = school.ClassTrends.Where(c => !c.Trend.IsSuppressed).ToList();
+            if (activeClasses.Count == 0) continue;
+
+            var labels = activeClasses.Select(c => c.Trend.GroupName).ToArray();
+            var datasets = new object[]
+            {
+                new { label = "Average Total Score", data = activeClasses.Select(c => c.Trend.AverageTotalScore ?? 0).ToArray() }
+            };
+            await JS.InvokeVoidAsync("mindcareCharts.renderGroupedBarChart", $"schoolChart-{school.SchoolId}", labels, datasets);
+        }
     }
 
     private async Task LoadTrendsAsync()
@@ -147,6 +182,8 @@ else
 
             SchoolTrends.Add(new SchoolDashboardItem(school.Id, schoolTrend, classItems));
         }
+
+        ShouldRenderCharts = true;
     }
 
     private async Task SeedSampleScoresAsync()
@@ -158,12 +195,11 @@ else
         }
 
         var questionnaire = await Db.Questionnaires.FirstOrDefaultAsync();
-        if (questionnaire == null) return;
+        if (questionnaire is null) return;
 
         var classes = await Db.Classes.Include(c => c.Children).OrderBy(c => c.Name).ToListAsync();
         var rng = new Random(42);
 
-        // Seed 6 students in the first class (Active >= 5) and only 3 in the second class (Suppressed < 5)
         for (int cIdx = 0; cIdx < classes.Count; cIdx++)
         {
             int takeCount = cIdx == 0 ? 6 : (cIdx == 1 ? 3 : 0);

@@ -5,7 +5,29 @@ using MindCare.Web.Hubs;
 
 namespace MindCare.Web.Services;
 
-public class SignalRAlertNotifier(IHubContext<AlertHub> hubContext) : IAlertNotifier
+/// <summary>
+/// In-process broadcast bus so Blazor Server circuits receive real-time alert updates
+/// without needing unauthenticated loopback SignalR connections.
+/// </summary>
+public class AlertCircuitBus
+{
+    public event Func<Alert, Task>? OnAlertRaised;
+
+    public async Task PublishAsync(Alert alert)
+    {
+        if (OnAlertRaised is null)
+            return;
+
+        foreach (var handler in OnAlertRaised.GetInvocationList().Cast<Func<Alert, Task>>())
+        {
+            await handler(alert);
+        }
+    }
+}
+
+public class SignalRAlertNotifier(
+    IHubContext<AlertHub> hubContext,
+    AlertCircuitBus circuitBus) : IAlertNotifier
 {
     public async Task BroadcastToCounselorsAsync(Alert alert, CancellationToken ct = default)
     {
@@ -18,5 +40,7 @@ public class SignalRAlertNotifier(IHubContext<AlertHub> hubContext) : IAlertNoti
             alert.ReasonSummary,
             alert.CreatedAt
         }, ct);
+
+        await circuitBus.PublishAsync(alert);
     }
 }

@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="utf-8"?>
+<root>
+  <resheader name="resmimetype">
+    <value>text/microsoft-resx</value>
+  </resheader>
+  <resheader name="version">
+    <value>2.0</value>
+  </resheader>
+  <resheader name="reader">
+    <value>System.Resources.ResXResourceReader, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
+  </resheader>
+  <resheader name="writer">
+    <value>System.Resources.ResXResourceWriter, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
+  </resheader>
+  <data name="Nav_Overview" xml:space="preserve"><value>ਸੰਖੇਪ</value></data>
+  <data name="Nav_Screenings" xml:space="preserve"><value>ਜਾਂਚ</value></data>
+  <data name="Nav_ClassRoster" xml:space="preserve"><value>ਕਲਾਸ ਸੂਚੀ</value></data>
+  <data name="Nav_AlertQueue" xml:space="preserve"><value>ਅਲਰਟ ਕਤਾਰ</value></data>
+  <data name="Nav_Progress" xml:space="preserve"><value>ਤਰੱਕੀ ਅਤੇ ਰਿਪੋਰਟ</value></data>
+  <data name="Nav_Insights" xml:space="preserve"><value>ਵਿਸ਼ਲੇਸ਼ਣ</value></data>
+  <data name="Nav_Consent" xml:space="preserve"><value>ਸਹਿਮਤੀ</value></data>
+  <data name="Nav_AdminSetup" xml:space="preserve"><value>ਪ੍ਰਬੰਧਨ ਸੈਟਅੱਪ</value></data>
+  <data name="Nav_AuditLogs" xml:space="preserve"><value>ਆਡਿਟ ਲੌਗ</value></data>
+  <data name="Nav_Resources" xml:space="preserve"><value>ਸਰੋਤ</value></data>
+  <data name="Hero_Eyebrow" xml:space="preserve"><value>ਭਲਾਈ ਸੰਖੇਪ</value></data>
+  <data name="Hero_Title" xml:space="preserve"><value>ਛੋਟੀ ਜਾਂਚ। ਸਹੀ ਸਹਾਇਤਾ।</value></data>
+  <data name="Hero_Subtitle" xml:space="preserve"><value>ਹਰ ਵਿਦਿਆਰਥੀ ਨੂੰ ਆਪਣੀਆਂ ਭਾਵਨਾਵਾਂ ਸੁਰੱਖਿਅਤ ਅਤੇ ਨਿੱਜੀ ਤਰੀਕੇ ਨਾਲ ਸਾਂਝੀਆਂ ਕਰਨ ਦਾ ਮੌਕਾ ਦਿਓ।</value></data>
+  <data name="Checkin_Title" xml:space="preserve"><value>ਤੁਹਾਡਾ ਰੋਜ਼ਾਨਾ ਚੈੱਕ-ਇਨ</value></data>
+  <data name="Checkin_PromptYoung" xml:space="preserve"><value>ਉਹ ਚਿਹਰਾ ਚੁਣੋ ਜੋ ਤੁਹਾਡੀ ਭਾਵਨਾ ਦੇ ਸਭ ਤੋਂ ਨੇੜੇ ਹੈ।</value></data>
+  <data name="Checkin_PromptOlder" xml:space="preserve"><value>1 ਤੋਂ 5 ਤੱਕ ਆਪਣਾ ਮੂਡ ਚੁਣੋ।</value></data>
+  <data name="Checkin_Save" xml:space="preserve"><value>ਚੈੱਕ-ਇਨ ਸੰਭਾਲੋ</value></data>
+  <data name="Help_Button" xml:space="preserve"><value>ਮੈਨੂੰ ਹੁਣੇ ਮਦਦ ਚਾਹੀਦੀ ਹੈ</value></data>
+  <data name="Help_Title" xml:space="preserve"><value>ਤੁਸੀਂ ਇਕੱਲੇ ਨਹੀਂ ਹੋ</value></data>
+</root>

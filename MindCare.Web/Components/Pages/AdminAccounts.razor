@@ -1,0 +1,616 @@
+@page "/admin/accounts"
+@rendermode InteractiveServer
+@attribute [Authorize(Policy = "AdminOnly")]
+
+@using System.ComponentModel.DataAnnotations
+@using System.Security.Cryptography
+@using Microsoft.AspNetCore.Authorization
+@using Microsoft.AspNetCore.Identity
+@using Microsoft.EntityFrameworkCore
+@using MindCare.Application.DTOs
+@using MindCare.Application.Services
+@using MindCare.Domain.Entities
+@using MindCare.Domain.Enums
+@using MindCare.Infrastructure.Data
+
+@inject ApplicationDbContext Db
+@inject UserManager<ApplicationUser> UserManager
+@inject ISchoolManagementService SchoolService
+@inject IAssessmentService AssessmentService
+@inject ILogger<AdminAccounts> Logger
+
+<PageTitle>School &amp; Account Setup — MindCare</PageTitle>
+
+<section class="mc-page-heading mb-4">
+    <span class="mc-section-kicker">School administration</span>
+    <h1 class="fw-bold mb-1">School &amp; account setup</h1>
+    <p class="text-muted mb-0">Manage schools, classrooms, student records, and verified role accounts.</p>
+</section>
+
+<div class="mc-admin-warning mb-4">
+    <strong>Verify before linking.</strong>
+    Confirm each person's identity and legal guardian relationship offline. Self-registered guardians appear in the existing guardian list and cannot sign in until linked. Temporary passwords are shown once; share them privately.
+</div>
+
+@if (!string.IsNullOrWhiteSpace(ErrorMessage))
+{
+    <div class="alert alert-danger mb-3" role="alert">@ErrorMessage</div>
+}
+@if (!string.IsNullOrWhiteSpace(StatusMessage))
+{
+    <div class="alert alert-success mb-3" role="status">@StatusMessage</div>
+}
+
+<div class="mc-panel mc-admin-panel mb-4">
+    <h2 class="h5 fw-bold mb-3">1. Provision or link user account</h2>
+    <EditForm Model="Input" OnValidSubmit="CreateAccountAsync">
+        <DataAnnotationsValidator />
+        <ValidationSummary class="text-danger small mb-3" />
+
+        <div class="row g-3">
+            <div class="col-md-6">
+                <label class="form-label" for="accountType">Account type</label>
+                <InputSelect id="accountType" class="form-select" @bind-Value="Input.AccountType">
+                    <option value="Guardian">New Guardian (link to student)</option>
+                    <option value="ExistingGuardian">Link existing / pending guardian</option>
+                    <option value="Child">New Student account (link to student)</option>
+                    <option value="Teacher">New Teacher account</option>
+                    <option value="Counselor">New Counselor account</option>
+                </InputSelect>
+            </div>
+
+            @if (RequiresStudentSelection)
+            {
+                <div class="col-md-6">
+                    <label class="form-label" for="student">Link to student</label>
+                    <InputSelect id="student" class="form-select" @bind-Value="Input.ChildId">
+                        <option value="">Choose a student</option>
+                        @foreach (var child in Children)
+                        {
+                            <option value="@child.Id">@child.FullName — @child.Classroom.Name</option>
+                        }
+                    </InputSelect>
+                </div>
+            }
+
+            @if (Input.AccountType == "ExistingGuardian")
+            {
+                <div class="col-12">
+                    <label class="form-label" for="guardian">Verified guardian account</label>
+                    <InputSelect id="guardian" class="form-select" @bind-Value="Input.GuardianId">
+                        <option value="">Choose an existing guardian</option>
+                        @foreach (var guardian in ExistingGuardians)
+                        {
+                            <option value="@guardian.Id">@guardian.FullName — @guardian.Email @(guardian.Children.Count == 0 ? "(pending verification)" : "")</option>
+                        }
+                    </InputSelect>
+                </div>
+            }
+            else
+            {
+                <div class="col-md-6">
+                    <label class="form-label" for="fullName">Full name</label>
+                    <InputText id="fullName" class="form-control" autocomplete="name" @bind-Value="Input.FullName" />
+                </div>
+                <div class="col-md-6">
+                    <label class="form-label" for="email">Email address</label>
+                    <InputText id="email" type="email" class="form-control" autocomplete="email" @bind-Value="Input.Email" />
+                </div>
+            }
+        </div>
+
+        <button type="submit" class="btn mc-save-button mt-4" disabled="@IsSaving">
+            @(IsSaving ? "Saving..." : "Create / link account")
+        </button>
+    </EditForm>
+
+    @if (CreatedAccount is not null)
+    {
+        <div class="mc-credential-card mt-4" role="status">
+            <span class="mc-section-kicker">Account created</span>
+            <h2>@CreatedAccount.Email</h2>
+            <p>Share this temporary password privately. It will not be shown again.</p>
+            <div class="mc-temporary-password">@CreatedAccount.TemporaryPassword</div>
+        </div>
+    }
+</div>
+
+<div class="row g-4 mb-4">
+    <div class="col-lg-6">
+        <div class="mc-panel h-100">
+            <h2 class="h5 fw-bold mb-3">2. Add classroom</h2>
+            <div class="mb-3">
+                <label class="form-label small fw-semibold" for="schoolSelect">School</label>
+                <select id="schoolSelect" class="form-select" @bind="NewClassSchoolId">
+                    @foreach (var school in Schools)
+                    {
+                        <option value="@school.Id">@school.Name (@school.City)</option>
+                    }
+                </select>
+            </div>
+            <div class="mb-3">
+                <label class="form-label small fw-semibold" for="className">Classroom name</label>
+                <input id="className" class="form-control" placeholder="e.g. Grade 6-A" @bind="NewClassName" />
+            </div>
+            <button class="btn btn-outline-primary"
+                    disabled="@(IsSaving || NewClassSchoolId == Guid.Empty || string.IsNullOrWhiteSpace(NewClassName))"
+                    @onclick="CreateClassroomAsync">
+                Add classroom
+            </button>
+        </div>
+    </div>
+
+    <div class="col-lg-6">
+        <div class="mc-panel h-100">
+            <h2 class="h5 fw-bold mb-3">3. Enroll student record</h2>
+            <div class="row g-2">
+                <div class="col-12">
+                    <label class="form-label small fw-semibold" for="studentName">Student full name (AES-256 encrypted)</label>
+                    <input id="studentName" class="form-control" placeholder="Full name" @bind="NewStudentName" />
+                </div>
+                <div class="col-6">
+                    <label class="form-label small fw-semibold" for="studentDob">Date of birth</label>
+                    <input id="studentDob" type="date" class="form-control" @bind="NewStudentDob" />
+                </div>
+                <div class="col-6">
+                    <label class="form-label small fw-semibold" for="studentGender">Gender</label>
+                    <select id="studentGender" class="form-select" @bind="NewStudentGender">
+                        <option value="Female">Female</option>
+                        <option value="Male">Male</option>
+                        <option value="Other">Other</option>
+                    </select>
+                </div>
+                <div class="col-12">
+                    <label class="form-label small fw-semibold" for="studentClass">Classroom</label>
+                    <select id="studentClass" class="form-select" @bind="NewStudentClassId">
+                        @foreach (var cls in Classrooms)
+                        {
+                            <option value="@cls.Id">@cls.School.Name — @cls.Name</option>
+                        }
+                    </select>
+                </div>
+            </div>
+            <button class="btn btn-outline-primary mt-3"
+                    disabled="@(IsSaving || NewStudentClassId == Guid.Empty || string.IsNullOrWhiteSpace(NewStudentName))"
+                    @onclick="EnrollStudentAsync">
+                Enroll student
+            </button>
+        </div>
+    </div>
+</div>
+
+<div class="row g-4 mb-4">
+    <div class="col-lg-6">
+        <div class="mc-panel h-100">
+            <h2 class="h5 fw-bold mb-3">4. Screening Questionnaires</h2>
+            <div class="table-responsive">
+                <table class="table table-sm align-middle small mb-0">
+                    <thead class="table-light">
+                        <tr>
+                            <th>Code</th>
+                            <th>Target</th>
+                            <th>Ver</th>
+                            <th>Status</th>
+                            <th>Actions</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var q in Questionnaires)
+                        {
+                            <tr>
+                                <td class="fw-semibold">@q.Code</td>
+                                <td>@q.TargetRespondent</td>
+                                <td>v@q.Version</td>
+                                <td>
+                                    <span class="badge @(q.IsActive ? "bg-success" : "bg-secondary")">
+                                        @(q.IsActive ? "Active" : "Inactive")
+                                    </span>
+                                </td>
+                                <td>
+                                    <div class="btn-group btn-group-sm">
+                                        <button class="btn btn-outline-primary py-0" @onclick="() => ToggleQuestionnaireAsync(q)">
+                                            @(q.IsActive ? "Deactivate" : "Activate")
+                                        </button>
+                                        <button class="btn btn-outline-secondary py-0" @onclick="() => NewQuestionnaireVersionAsync(q.Id)">
+                                            New v@(q.Version + 1)
+                                        </button>
+                                    </div>
+                                </td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+
+    <div class="col-lg-6">
+        <div class="mc-panel h-100">
+            <h2 class="h5 fw-bold mb-3">5. Configurable Risk Thresholds</h2>
+            <p class="small text-muted mb-2">All clinical cutoffs must be validated by a qualified clinician before production use.</p>
+            <div class="table-responsive">
+                <table class="table table-sm align-middle small mb-0">
+                    <thead class="table-light">
+                        <tr>
+                            <th>Tool</th>
+                            <th>Cutoff</th>
+                            <th>Level</th>
+                            <th>Save</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var rule in RiskRules)
+                        {
+                            <tr>
+                                <td class="fw-semibold">@rule.QuestionnaireCode</td>
+                                <td style="width: 90px;">
+                                    <input type="number" min="1" max="100" class="form-control form-control-sm" @bind="rule.ThresholdValue" />
+                                </td>
+                                <td><span class="badge bg-warning text-dark">@rule.ResultingRiskLevel</span></td>
+                                <td>
+                                    <button class="btn btn-sm btn-outline-primary py-0" @onclick="() => SaveRiskRuleAsync(rule)">
+                                        Save
+                                    </button>
+                                </td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+</div>
+
+<div class="mc-panel">
+    <div class="d-flex justify-content-between align-items-center mb-3">
+        <h2 class="h5 fw-bold mb-0">6. Recent audit log</h2>
+        <a class="btn btn-sm btn-outline-secondary" href="/admin/audit">Open full audit viewer &rarr;</a>
+    </div>
+    <div class="table-responsive">
+        <table class="table table-sm align-middle mb-0 small">
+            <thead class="table-light">
+                <tr>
+                    <th>Timestamp (UTC)</th>
+                    <th>Actor</th>
+                    <th>Entity</th>
+                    <th>Action</th>
+                    <th>Entity ID</th>
+                </tr>
+            </thead>
+            <tbody>
+                @foreach (var log in RecentAuditLogs)
+                {
+                    <tr>
+                        <td>@log.Timestamp.ToString("yyyy-MM-dd HH:mm:ss")</td>
+                        <td><code>@log.UserId</code></td>
+                        <td>@log.EntityName</td>
+                        <td><span class="badge bg-light text-dark border">@log.Action</span></td>
+                        <td><code>@log.EntityId</code></td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    </div>
+</div>
+
+@code {
+    private List<School> Schools = new();
+    private List<Classroom> Classrooms = new();
+    private List<Child> Children = new();
+    private List<Guardian> ExistingGuardians = new();
+    private List<AuditLog> RecentAuditLogs = new();
+    private List<Questionnaire> Questionnaires = new();
+    private List<RiskRule> RiskRules = new();
+
+    private AccountInput Input = new();
+    private CreatedAccountDetails? CreatedAccount;
+    private string? ErrorMessage;
+    private string? StatusMessage;
+    private bool IsSaving;
+
+    private Guid NewClassSchoolId;
+    private string NewClassName = string.Empty;
+
+    private string NewStudentName = string.Empty;
+    private DateOnly NewStudentDob = new(2015, 6, 15);
+    private string NewStudentGender = "Female";
+    private Guid NewStudentClassId;
+
+    private bool RequiresStudentSelection =>
+        Input.AccountType is nameof(UserRole.Guardian) or nameof(UserRole.Child) or "ExistingGuardian";
+
+    protected override async Task OnInitializedAsync() => await LoadAllAsync();
+
+    private async Task LoadAllAsync()
+    {
+        Schools = await SchoolService.GetSchoolsAsync();
+        Classrooms = await SchoolService.GetClassroomsAsync();
+        Children = (await Db.Children.Include(c => c.Classroom).ToListAsync())
+            .OrderBy(c => c.FullName)
+            .ToList();
+        ExistingGuardians = await Db.Guardians
+            .Where(g => g.UserId != null)
+            .Include(g => g.Children)
+            .OrderBy(g => g.FullName)
+            .ToListAsync();
+        RecentAuditLogs = await Db.AuditLogs
+            .OrderByDescending(a => a.Timestamp)
+            .Take(20)
+            .ToListAsync();
+        Questionnaires = await AssessmentService.GetAllQuestionnairesAsync();
+        RiskRules = await Db.RiskRules.OrderBy(r => r.QuestionnaireCode).ToListAsync();
+
+        if (NewClassSchoolId == Guid.Empty && Schools.Count > 0)
+            NewClassSchoolId = Schools[0].Id;
+        if (NewStudentClassId == Guid.Empty && Classrooms.Count > 0)
+            NewStudentClassId = Classrooms[0].Id;
+    }
+
+    private async Task CreateAccountAsync()
+    {
+        ErrorMessage = null;
+        StatusMessage = null;
+        CreatedAccount = null;
+
+        if (Input.AccountType == "ExistingGuardian")
+        {
+            if (Input.ChildId is not Guid linkChildId)
+            {
+                ErrorMessage = "Choose a student to link.";
+                return;
+            }
+            await LinkExistingGuardianAsync(linkChildId);
+            return;
+        }
+
+        if (RequiresStudentSelection && Input.ChildId is null)
+        {
+            ErrorMessage = "Choose a student to link this account to.";
+            return;
+        }
+
+        if (string.IsNullOrWhiteSpace(Input.FullName)
+            || Input.FullName.Trim().Length < 2
+            || string.IsNullOrWhiteSpace(Input.Email)
+            || !new EmailAddressAttribute().IsValid(Input.Email.Trim()))
+        {
+            ErrorMessage = "Enter a valid name and email address.";
+            return;
+        }
+
+        IsSaving = true;
+        try
+        {
+            Child? child = null;
+            if (RequiresStudentSelection && Input.ChildId is Guid childId)
+            {
+                child = await Db.Children.SingleOrDefaultAsync(c => c.Id == childId);
+                if (child is null)
+                {
+                    ErrorMessage = "The selected student could not be found.";
+                    return;
+                }
+                if (Input.AccountType == nameof(UserRole.Child) && child.UserId is not null)
+                {
+                    ErrorMessage = "This student already has a linked account.";
+                    return;
+                }
+            }
+
+            var email = Input.Email.Trim();
+            if (await UserManager.FindByEmailAsync(email) is not null)
+            {
+                ErrorMessage = "An account with this email already exists.";
+                return;
+            }
+
+            var temporaryPassword = CreateTemporaryPassword();
+            var user = new ApplicationUser
+            {
+                UserName = email,
+                Email = email,
+                FullName = Input.FullName.Trim(),
+                EmailConfirmed = true
+            };
+
+            await using var transaction = await Db.Database.BeginTransactionAsync();
+            var createResult = await UserManager.CreateAsync(user, temporaryPassword);
+            if (!createResult.Succeeded)
+            {
+                await transaction.RollbackAsync();
+                Db.ChangeTracker.Clear();
+                ErrorMessage = string.Join(" ", createResult.Errors.Select(e => e.Description));
+                return;
+            }
+
+            var roleResult = await UserManager.AddToRoleAsync(user, Input.AccountType);
+            if (!roleResult.Succeeded)
+            {
+                await transaction.RollbackAsync();
+                Db.ChangeTracker.Clear();
+                ErrorMessage = string.Join(" ", roleResult.Errors.Select(e => e.Description));
+                return;
+            }
+
+            if (Input.AccountType == nameof(UserRole.Child) && child is not null)
+            {
+                child.UserId = user.Id;
+            }
+            else if (Input.AccountType == nameof(UserRole.Guardian) && child is not null)
+            {
+                var guardian = new Guardian
+                {
+                    UserId = user.Id,
+                    FullName = user.FullName,
+                    Email = email
+                };
+                Db.Guardians.Add(guardian);
+                Db.ChildGuardians.Add(new ChildGuardian
+                {
+                    ChildId = child.Id,
+                    Guardian = guardian,
+                    Relationship = "Guardian"
+                });
+            }
+
+            await Db.SaveChangesAsync();
+            await transaction.CommitAsync();
+
+            CreatedAccount = new CreatedAccountDetails(email, temporaryPassword);
+            Input = new AccountInput();
+            await LoadAllAsync();
+        }
+        catch (Exception ex)
+        {
+            Db.ChangeTracker.Clear();
+            Logger.LogError(ex, "Could not create account.");
+            ErrorMessage = "The account could not be created. Please try again.";
+        }
+        finally
+        {
+            IsSaving = false;
+        }
+    }
+
+    private async Task LinkExistingGuardianAsync(Guid childId)
+    {
+        if (Input.GuardianId is not Guid guardianId)
+        {
+            ErrorMessage = "Choose a verified guardian account.";
+            return;
+        }
+
+        IsSaving = true;
+        try
+        {
+            var guardian = await Db.Guardians.SingleOrDefaultAsync(g => g.Id == guardianId && g.UserId != null);
+            if (guardian?.UserId is null)
+            {
+                ErrorMessage = "The selected guardian account could not be found.";
+                return;
+            }
+
+            if (await Db.ChildGuardians.AnyAsync(link => link.ChildId == childId && link.GuardianId == guardianId))
+            {
+                ErrorMessage = "This guardian is already linked to that student.";
+                return;
+            }
+
+            Db.ChildGuardians.Add(new ChildGuardian
+            {
+                ChildId = childId,
+                GuardianId = guardianId,
+                Relationship = "Guardian"
+            });
+            await Db.SaveChangesAsync();
+
+            StatusMessage = "Existing guardian linked to student.";
+            Input = new AccountInput();
+            await LoadAllAsync();
+        }
+        finally
+        {
+            IsSaving = false;
+        }
+    }
+
+    private async Task CreateClassroomAsync()
+    {
+        ErrorMessage = null;
+        StatusMessage = null;
+        IsSaving = true;
+        try
+        {
+            await SchoolService.CreateClassAsync(new CreateClassDto(NewClassName, NewClassSchoolId));
+            StatusMessage = $"Classroom '{NewClassName}' created.";
+            NewClassName = string.Empty;
+            await LoadAllAsync();
+        }
+        finally
+        {
+            IsSaving = false;
+        }
+    }
+
+    private async Task EnrollStudentAsync()
+    {
+        ErrorMessage = null;
+        StatusMessage = null;
+        var cls = Classrooms.FirstOrDefault(c => c.Id == NewStudentClassId);
+        if (cls is null) return;
+
+        IsSaving = true;
+        try
+        {
+            await SchoolService.CreateChildAsync(new CreateChildDto(
+                NewStudentName,
+                NewStudentDob,
+                NewStudentGender,
+                cls.SchoolId,
+                cls.Id));
+            StatusMessage = $"Student '{NewStudentName}' enrolled in {cls.Name}.";
+            NewStudentName = string.Empty;
+            await LoadAllAsync();
+        }
+        finally
+        {
+            IsSaving = false;
+        }
+    }
+
+    private async Task ToggleQuestionnaireAsync(Questionnaire q)
+    {
+        await AssessmentService.SetQuestionnaireActiveAsync(q.Id, !q.IsActive);
+        StatusMessage = $"Updated '{q.Code}' v{q.Version} status.";
+        await LoadAllAsync();
+    }
+
+    private async Task NewQuestionnaireVersionAsync(Guid questionnaireId)
+    {
+        var next = await AssessmentService.CreateNewVersionAsync(questionnaireId);
+        StatusMessage = $"Created '{next.Code}' v{next.Version}.";
+        await LoadAllAsync();
+    }
+
+    private async Task SaveRiskRuleAsync(RiskRule rule)
+    {
+        await Db.SaveChangesAsync();
+        StatusMessage = $"Updated threshold for '{rule.QuestionnaireCode}' to {rule.ThresholdValue}.";
+        await LoadAllAsync();
+    }
+
+    private static string CreateTemporaryPassword()
+    {
+        const string upper = "ABCDEFGHJKLMNPQRSTUVWXYZ";
+        const string lower = "abcdefghijkmnopqrstuvwxyz";
+        const string digits = "23456789";
+        const string symbols = "!@$%*-_";
+        var all = upper + lower + digits + symbols;
+        var password = new List<char> { Pick(upper), Pick(lower), Pick(digits), Pick(symbols) };
+        while (password.Count < 16)
+            password.Add(Pick(all));
+
+        for (int i = password.Count - 1; i > 0; i--)
+        {
+            int j = RandomNumberGenerator.GetInt32(i + 1);
+            (password[i], password[j]) = (password[j], password[i]);
+        }
+        return new string(password.ToArray());
+    }
+
+    private static char Pick(string alphabet) => alphabet[RandomNumberGenerator.GetInt32(alphabet.Length)];
+
+    private sealed class AccountInput
+    {
+        [Required]
+        public string AccountType { get; set; } = nameof(UserRole.Guardian);
+        public Guid? ChildId { get; set; }
+        public Guid? GuardianId { get; set; }
+        [StringLength(120)]
+        public string FullName { get; set; } = string.Empty;
+        [StringLength(256)]
+        public string Email { get; set; } = string.Empty;
+    }
+
+    private sealed record CreatedAccountDetails(string Email, string TemporaryPassword);
+}

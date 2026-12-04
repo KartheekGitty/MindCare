@@ -1,4 +1,4 @@
-using MindCare.Application.Services;
+using MindCare.Application.DTOs;
 
 namespace MindCare.Application.Interfaces;
 

@@ -1,0 +1,182 @@
+@page "/account/register"
+
+@using System.ComponentModel.DataAnnotations
+@using Microsoft.AspNetCore.Identity
+@using Microsoft.EntityFrameworkCore
+@using MindCare.Domain.Entities
+@using MindCare.Domain.Enums
+@using MindCare.Infrastructure.Data
+
+@inject ApplicationDbContext Db
+@inject UserManager<ApplicationUser> UserManager
+@inject ILogger<Register> Logger
+
+<PageTitle>Guardian Registration — MindCare</PageTitle>
+
+<div class="row justify-content-center mt-5">
+    <div class="col-md-6 col-lg-5">
+        <div class="mc-card p-4">
+            <h3 class="fw-bold mb-1">Create a Guardian account</h3>
+            <p class="text-muted small mb-3">Register to connect with your child's school.</p>
+
+            <div class="alert alert-info py-2 small">
+                Your account will remain pending until the school verifies your identity and links you to a student. You cannot sign in before then.
+            </div>
+
+            @if (!string.IsNullOrEmpty(ErrorMessage))
+            {
+                <div class="alert alert-danger py-2 small" role="alert">@ErrorMessage</div>
+            }
+
+            @if (!string.IsNullOrEmpty(StatusMessage))
+            {
+                <div class="alert alert-success py-2 small" role="status">@StatusMessage</div>
+            }
+
+            <EditForm Model="Input!" method="post" OnValidSubmit="RegisterAsync" FormName="register">
+                <DataAnnotationsValidator />
+                <ValidationSummary class="text-danger small mb-3" />
+
+                <div class="mb-3">
+                    <label class="form-label small fw-semibold" for="fullName">Full name</label>
+                    <InputText id="fullName" @bind-Value="Input!.FullName" class="form-control" autocomplete="name" />
+                    <ValidationMessage For="() => Input!.FullName" class="text-danger small" />
+                </div>
+
+                <div class="mb-3">
+                    <label class="form-label small fw-semibold" for="email">Email</label>
+                    <InputText id="email" type="email" @bind-Value="Input!.Email" class="form-control" autocomplete="email" />
+                    <ValidationMessage For="() => Input!.Email" class="text-danger small" />
+                </div>
+
+                <div class="mb-3">
+                    <label class="form-label small fw-semibold" for="password">Password</label>
+                    <InputText id="password" type="password" @bind-Value="Input!.Password" class="form-control" autocomplete="new-password" />
+                    <ValidationMessage For="() => Input!.Password" class="text-danger small" />
+                </div>
+
+                <div class="mb-3">
+                    <label class="form-label small fw-semibold" for="confirmPassword">Confirm password</label>
+                    <InputText id="confirmPassword" type="password" @bind-Value="Input!.ConfirmPassword" class="form-control" autocomplete="new-password" />
+                    <ValidationMessage For="() => Input!.ConfirmPassword" class="text-danger small" />
+                </div>
+
+                <button type="submit" class="btn btn-primary w-100 fw-semibold" disabled="@IsSaving" style="background-color: #0f766e; border-color: #0f766e;">
+                    @(IsSaving ? "Submitting..." : "Register")
+                </button>
+            </EditForm>
+
+            <p class="text-muted small text-center mt-3 mb-0">
+                Already registered? <a href="/account/login" data-enhance-nav="false">Sign in</a>
+            </p>
+        </div>
+    </div>
+</div>
+
+@code {
+    [SupplyParameterFromForm]
+    private RegistrationInput? Input { get; set; }
+
+    private string? ErrorMessage;
+    private string? StatusMessage;
+    private bool IsSaving;
+
+    protected override void OnInitialized() => Input ??= new RegistrationInput();
+
+    private async Task RegisterAsync()
+    {
+        ErrorMessage = null;
+        StatusMessage = null;
+        IsSaving = true;
+
+        try
+        {
+            var input = Input ?? throw new InvalidOperationException("The registration form was not submitted correctly.");
+            var email = input.Email.Trim();
+            var fullName = input.FullName.Trim();
+            if (fullName.Length < 2)
+            {
+                ErrorMessage = "Enter your full name.";
+                return;
+            }
+
+            var user = new ApplicationUser
+            {
+                UserName = email,
+                Email = email,
+                FullName = fullName
+            };
+
+            await using var transaction = await Db.Database.BeginTransactionAsync();
+            var createResult = await UserManager.CreateAsync(user, input.Password);
+            if (!createResult.Succeeded)
+            {
+                await transaction.RollbackAsync();
+                Db.ChangeTracker.Clear();
+                ErrorMessage = GetIdentityErrorMessage(createResult.Errors);
+                return;
+            }
+
+            var roleResult = await UserManager.AddToRoleAsync(user, nameof(UserRole.Guardian));
+            if (!roleResult.Succeeded)
+            {
+                await transaction.RollbackAsync();
+                Db.ChangeTracker.Clear();
+                ErrorMessage = string.Join(" ", roleResult.Errors.Select(error => error.Description));
+                return;
+            }
+
+            Db.Guardians.Add(new Guardian
+            {
+                UserId = user.Id,
+                FullName = fullName,
+                Email = email
+            });
+
+            try
+            {
+                await Db.SaveChangesAsync();
+                await transaction.CommitAsync();
+            }
+            catch (DbUpdateException exception)
+            {
+                await transaction.RollbackAsync();
+                Db.ChangeTracker.Clear();
+                Logger.LogError(exception, "Could not save a self-registered guardian account.");
+                ErrorMessage = "Registration could not be completed. Please try again or contact your school.";
+                return;
+            }
+
+            Input = new RegistrationInput();
+            StatusMessage = "Registration received. Your account is pending school verification and linking. You can sign in after an administrator links it to a student.";
+        }
+        finally
+        {
+            IsSaving = false;
+        }
+    }
+
+    private static string GetIdentityErrorMessage(IEnumerable<IdentityError> errors)
+    {
+        var identityErrors = errors.ToArray();
+        if (identityErrors.Any(error => error.Code is "DuplicateEmail" or "DuplicateUserName"))
+            return "An account with this email may already exist. Try signing in or contact your school.";
+
+        return string.Join(" ", identityErrors.Select(error => error.Description));
+    }
+
+    private sealed class RegistrationInput
+    {
+        [Required, StringLength(120, MinimumLength = 2)]
+        public string FullName { get; set; } = string.Empty;
+
+        [Required, EmailAddress, StringLength(256)]
+        public string Email { get; set; } = string.Empty;
+
+        [Required, StringLength(100, MinimumLength = 8)]
+        public string Password { get; set; } = string.Empty;
+
+        [Required, Compare(nameof(Password), ErrorMessage = "The passwords do not match.")]
+        public string ConfirmPassword { get; set; } = string.Empty;
+    }
+}

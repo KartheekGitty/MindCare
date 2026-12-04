@@ -45,7 +45,7 @@ public class CaseNote
     public Child Child { get; set; } = null!;
 
     public string AuthorUserId { get; set; } = string.Empty;
-    public string Content { get; set; } = string.Empty; // Encrypted in Phase 7
+    public string Content { get; set; } = string.Empty; // Encrypted at rest
     public bool IsConfidential { get; set; } = true;
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
 }

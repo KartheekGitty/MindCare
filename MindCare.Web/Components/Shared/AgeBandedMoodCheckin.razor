@@ -1,15 +1,19 @@
+@using Microsoft.Extensions.Localization
 @using MindCare.Application.Services
+@using MindCare.Web.Resources
 @inject IMoodCheckinService MoodService
+@inject IStringLocalizer<SharedResource> L
+@inject ILogger<AgeBandedMoodCheckin> Logger
 
-<div class="card p-4 shadow-sm border-0" style="max-width: 520px; background-color: #f7fafc;">
+<div class="mc-mood-checkin">
     @if (ChildAge <= 9)
     {
-        <h3 class="text-center mb-3">How are you feeling today?</h3>
-        <div class="d-flex justify-content-around my-3" role="group" aria-label="Mood selector">
+        <p class="mc-checkin-prompt">@T("Checkin_PromptYoung", "Choose the face that feels closest.")</p>
+        <div class="mc-emoji-grid" role="group" aria-label="Mood selector">
             @foreach (var mood in EmojiMoods)
             {
                 <button type="button"
-                        class="btn @(SelectedScore == mood.Score ? "btn-primary" : "btn-outline-secondary") fs-1 p-3 rounded-circle"
+                        class="mc-mood-emoji @(SelectedScore == mood.Score ? "selected" : "")"
                         aria-label="@mood.Label"
                         @onclick="() => SelectedScore = mood.Score">
                     @mood.Emoji
@@ -19,39 +23,57 @@
     }
     else
     {
-        <h4 class="mb-3">Daily Well-Being Check-In</h4>
-        <label class="form-label">Rate your overall mood today (1 = Very Low, 5 = Great):</label>
-        <div class="btn-group w-100 mb-3" role="group">
+        <p class="mc-checkin-prompt">@T("Checkin_PromptOlder", "Rate your mood from 1 to 5.")</p>
+        <div class="mc-score-grid" role="group" aria-label="Mood score">
             @for (int i = 1; i <= 5; i++)
             {
                 int score = i;
                 <button type="button"
-                        class="btn @(SelectedScore == score ? "btn-primary" : "btn-outline-primary")"
+                        class="mc-score-button @(SelectedScore == score ? "selected" : "")"
                         @onclick="() => SelectedScore = score">
                     @score
                 </button>
             }
         </div>
-        <textarea class="form-control mb-3" rows="3" placeholder="Want to share what's on your mind? (Optional)" @bind="OptionalNote"></textarea>
+        <textarea class="form-control mc-note" rows="3" placeholder="Would you like to share more? (Optional)" @bind="OptionalNote"></textarea>
     }
 
-    <button class="btn btn-success w-100" disabled="@(SelectedScore == 0)" @onclick="SubmitMoodAsync">
-        Save Check-In
+    @if (!HasActiveConsentAndAssent)
+    {
+        <div class="mc-checkin-consent" role="status">
+            <strong>Check-in not available yet.</strong>
+            <span>Both guardian consent and your assent are needed first.</span>
+            <a href="/consent">Review consent status</a>
+        </div>
+    }
+
+    <button class="btn mc-save-button" disabled="@(SelectedScore == 0 || !HasActiveConsentAndAssent || IsSaving)" @onclick="SubmitMoodAsync">
+        @(IsSaving ? "Saving..." : T("Checkin_Save", "Save Check-In"))
     </button>
 
     @if (!string.IsNullOrEmpty(StatusMessage))
     {
-        <div class="alert alert-info mt-3 mb-0">@StatusMessage</div>
+        <div class="alert @(IsSuccess ? "alert-success" : "alert-danger") mt-3 mb-0" role="status" aria-live="polite">@StatusMessage</div>
     }
 </div>
 
 @code {
     [Parameter] public Guid ChildId { get; set; }
+    [Parameter, EditorRequired] public string StudentUserId { get; set; } = string.Empty;
     [Parameter] public int ChildAge { get; set; } = 8;
+    [Parameter] public bool HasActiveConsentAndAssent { get; set; }
 
     private int SelectedScore;
     private string? OptionalNote;
     private string? StatusMessage;
+    private bool IsSaving;
+    private bool IsSuccess;
+
+    private string T(string key, string fallback)
+    {
+        var localized = L[key];
+        return localized.ResourceNotFound || localized.Value == key ? fallback : localized.Value;
+    }
 
     private readonly (int Score, string Emoji, string Label)[] EmojiMoods =
     {
@@ -64,16 +86,37 @@
 
     private async Task SubmitMoodAsync()
     {
+        if (SelectedScore == 0 || !HasActiveConsentAndAssent || IsSaving)
+            return;
+
+        IsSaving = true;
+        StatusMessage = null;
+        IsSuccess = false;
         try
         {
-            await MoodService.LogMoodAsync(ChildId, SelectedScore, OptionalNote);
+            await MoodService.LogMoodAsync(ChildId, StudentUserId, SelectedScore, OptionalNote);
             StatusMessage = "Thank you for checking in today!";
+            IsSuccess = true;
             SelectedScore = 0;
             OptionalNote = null;
         }
-        catch (Exception ex)
+        catch (UnauthorizedAccessException)
         {
-            StatusMessage = ex.Message;
+            Logger.LogWarning("A mood check-in was attempted for a student not linked to the signed-in account.");
+            StatusMessage = "Your account is no longer linked to this student. Contact your school for help.";
+        }
+        catch (InvalidOperationException)
+        {
+            StatusMessage = "Your check-in could not be saved because consent is no longer active. Review consent status and try again.";
+        }
+        catch (Exception exception)
+        {
+            Logger.LogError(exception, "Could not save a mood check-in for the signed-in student.");
+            StatusMessage = "Your check-in could not be saved right now. Please try again.";
+        }
+        finally
+        {
+            IsSaving = false;
         }
     }
 }

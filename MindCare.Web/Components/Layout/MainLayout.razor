@@ -1,54 +1,160 @@
 ﻿@inherits LayoutComponentBase
+@using System.Globalization
+@using Microsoft.Extensions.Localization
+@using MindCare.Domain.Enums
 @using MindCare.Web.Components.Shared
+@using MindCare.Web.Resources
+@inject IStringLocalizer<SharedResource> L
+@inject NavigationManager Navigation
+@inject IHostEnvironment Env
 
-<div class="min-vh-100 d-flex flex-column">
-    <nav class="navbar navbar-expand-lg mc-navbar sticky-top py-2">
-        <div class="container">
+<div class="min-vh-100 d-flex flex-column mc-app-shell">
+    <nav class="navbar navbar-expand-lg mc-navbar sticky-top">
+        <div class="container-xl">
             <a class="navbar-brand mc-brand d-flex align-items-center gap-2" href="">
-                <span class="badge rounded-pill" style="background-color: #0f766e;">MC</span>
-                MindCare
+                <span class="mc-brand-mark" aria-hidden="true">
+                    <svg viewBox="0 0 24 24" role="img">
+                        <path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5A5.5 5.5 0 0 1 7.5 3c1.74 0 3.41.81 4.5 2.09A5.96 5.96 0 0 1 16.5 3 5.5 5.5 0 0 1 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z"/>
+                    </svg>
+                </span>
+                <span>MindCare</span>
             </a>
 
-            <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#mindcareNav">
+            <button class="navbar-toggler mc-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#mindcareNav" aria-controls="mindcareNav" aria-expanded="false" aria-label="Toggle navigation">
                 <span class="navbar-toggler-icon"></span>
             </button>
 
             <div class="collapse navbar-collapse" id="mindcareNav">
-                <ul class="navbar-nav me-auto mb-2 mb-lg-0 gap-1">
+                <ul class="navbar-nav mx-lg-auto mb-3 mb-lg-0">
                     <li class="nav-item">
-                        <NavLink class="nav-link mc-nav-link" href="" Match="NavLinkMatch.All">Home &amp; Check-In</NavLink>
+                        <NavLink class="nav-link mc-nav-link" href="" Match="NavLinkMatch.All">@T("Nav_Overview", "Overview")</NavLink>
                     </li>
+
+                    <AuthorizeView Roles="Child,Guardian,Teacher">
+                        <Authorized>
+                            <li class="nav-item">
+                                <NavLink class="nav-link mc-nav-link" href="screenings">@T("Nav_Screenings", "Screenings")</NavLink>
+                            </li>
+                        </Authorized>
+                    </AuthorizeView>
+
+                    <AuthorizeView Roles="Teacher,Admin">
+                        <Authorized>
+                            <li class="nav-item">
+                                <NavLink class="nav-link mc-nav-link" href="teacher/roster">@T("Nav_ClassRoster", "Class Roster")</NavLink>
+                            </li>
+                        </Authorized>
+                    </AuthorizeView>
+
+                    <AuthorizeView Roles="Counselor,Admin">
+                        <Authorized>
+                            <li class="nav-item">
+                                <NavLink class="nav-link mc-nav-link" href="counselor/alerts">@T("Nav_AlertQueue", "Alert Queue")</NavLink>
+                            </li>
+                        </Authorized>
+                    </AuthorizeView>
+
+                    <AuthorizeView Roles="Counselor,Admin,Guardian">
+                        <Authorized>
+                            <li class="nav-item">
+                                <NavLink class="nav-link mc-nav-link" href="progress">@T("Nav_Progress", "Progress")</NavLink>
+                            </li>
+                        </Authorized>
+                    </AuthorizeView>
+
+                    <AuthorizeView Roles="Admin,Counselor,Teacher">
+                        <Authorized>
+                            <li class="nav-item">
+                                <NavLink class="nav-link mc-nav-link" href="dashboard/anonymized">@T("Nav_Insights", "Insights")</NavLink>
+                            </li>
+                        </Authorized>
+                    </AuthorizeView>
+
+                    <AuthorizeView Roles="Guardian,Child">
+                        <Authorized>
+                            <li class="nav-item">
+                                <NavLink class="nav-link mc-nav-link" href="consent">@T("Nav_Consent", "Consent")</NavLink>
+                            </li>
+                        </Authorized>
+                    </AuthorizeView>
+
+                    <AuthorizeView Roles="Admin">
+                        <Authorized>
+                            <li class="nav-item">
+                                <NavLink class="nav-link mc-nav-link" href="admin/accounts">@T("Nav_AdminSetup", "Admin Setup")</NavLink>
+                            </li>
+                            <li class="nav-item">
+                                <NavLink class="nav-link mc-nav-link" href="admin/audit">@T("Nav_AuditLogs", "Audit Logs")</NavLink>
+                            </li>
+                        </Authorized>
+                    </AuthorizeView>
+
                     <li class="nav-item">
-                        <NavLink class="nav-link mc-nav-link" href="counselor/alerts">Counselor Alerts</NavLink>
-                    </li>
-                    <li class="nav-item">
-                        <NavLink class="nav-link mc-nav-link" href="dashboard/anonymized">Trends &amp; Exports</NavLink>
-                    </li>
-                    <li class="nav-item">
-                        <NavLink class="nav-link mc-nav-link" href="resources">Resources &amp; Helplines</NavLink>
-                    </li>
-                    <li class="nav-item">
-                        <a class="nav-link mc-nav-link" href="/hangfire" target="_blank">Background Jobs</a>
+                        <NavLink class="nav-link mc-nav-link" href="resources">@T("Nav_Resources", "Resources")</NavLink>
                     </li>
                 </ul>
 
-                <div class="d-flex align-items-center gap-2">
-                    <span class="badge bg-light text-dark border px-3 py-2">DPDP 2023 Compliant</span>
+                <div class="d-flex flex-wrap align-items-center gap-2">
+                    <div class="btn-group btn-group-sm" role="group" aria-label="Language selector">
+                        <a class="btn @(CurrentLang == "en" ? "btn-dark" : "btn-outline-secondary")" href="@BuildCultureUrl("en")" data-enhance-nav="false">EN</a>
+                        <a class="btn @(CurrentLang == "hi" ? "btn-dark" : "btn-outline-secondary")" href="@BuildCultureUrl("hi")" data-enhance-nav="false">हि</a>
+                        <a class="btn @(CurrentLang == "pa" ? "btn-dark" : "btn-outline-secondary")" href="@BuildCultureUrl("pa")" data-enhance-nav="false">ਪੰ</a>
+                    </div>
+
+                    @if (Env.IsDevelopment())
+                    {
+                        <AuthorizeView>
+                            <Authorized Context="auth">
+                                <div class="mc-role-switcher" aria-label="Switch active role">
+                                    <a class="mc-role-pill @(auth.User.IsInRole(nameof(UserRole.Guardian)) ? "active" : "")" href="/parent" data-enhance-nav="false">Parent</a>
+                                    <a class="mc-role-pill @(auth.User.IsInRole(nameof(UserRole.Child)) ? "active" : "")" href="/student" data-enhance-nav="false">Student</a>
+                                    <a class="mc-role-pill @(auth.User.IsInRole(nameof(UserRole.Teacher)) ? "active" : "")" href="/teacher" data-enhance-nav="false">Teacher</a>
+                                    <a class="mc-role-pill @(auth.User.IsInRole(nameof(UserRole.Counselor)) ? "active" : "")" href="/counselor" data-enhance-nav="false">Counselor</a>
+                                    <a class="mc-role-pill @(auth.User.IsInRole(nameof(UserRole.Admin)) ? "active" : "")" href="/admin" data-enhance-nav="false">Admin</a>
+                                </div>
+                            </Authorized>
+                            <NotAuthorized>
+                                <div class="mc-role-switcher" aria-label="Open role portal">
+                                    <a class="mc-role-pill" href="/parent" data-enhance-nav="false">Parent</a>
+                                    <a class="mc-role-pill" href="/student" data-enhance-nav="false">Student</a>
+                                    <a class="mc-role-pill" href="/teacher" data-enhance-nav="false">Teacher</a>
+                                    <a class="mc-role-pill" href="/counselor" data-enhance-nav="false">Counselor</a>
+                                    <a class="mc-role-pill" href="/admin" data-enhance-nav="false">Admin</a>
+                                </div>
+                            </NotAuthorized>
+                        </AuthorizeView>
+                    }
                 </div>
             </div>
         </div>
     </nav>
 
-    <main class="container my-4 flex-grow-1">
+    <main class="container-xl mc-main flex-grow-1">
         @Body
     </main>
 
-    <footer class="bg-white border-top py-3 mt-auto">
-        <div class="container d-flex flex-wrap justify-content-between align-items-center small text-muted">
-            <span><strong>MindCare</strong> — Child Mental Health Surveillance &amp; Early Warning System</span>
-            <span>Screening &amp; flagging only; never diagnoses. Crisis Helpline (India): <strong>Tele-MANAS 14416</strong></span>
+    <footer class="mc-footer mt-auto">
+        <div class="container-xl d-flex flex-wrap justify-content-between gap-2">
+            <span>MindCare <span class="mx-1">&middot;</span> Child Mental Health Surveillance, Assessment &amp; Tracking System</span>
+            <span>Screens and flags early; never diagnoses.</span>
         </div>
     </footer>
 </div>
 
 <AnonymousHelpButton @rendermode="InteractiveServer" />
+
+@code {
+    private string CurrentLang => CultureInfo.CurrentUICulture.TwoLetterISOLanguageName;
+
+    private string T(string key, string fallback)
+    {
+        var localized = L[key];
+        return localized.ResourceNotFound || localized.Value == key ? fallback : localized.Value;
+    }
+
+    private string BuildCultureUrl(string culture)
+    {
+        var relative = "/" + Navigation.ToBaseRelativePath(Navigation.Uri);
+        return $"/culture/set?culture={Uri.EscapeDataString(culture)}&returnUrl={Uri.EscapeDataString(relative)}";
+    }
+}

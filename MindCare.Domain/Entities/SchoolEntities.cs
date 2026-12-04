@@ -26,7 +26,7 @@ public class Child
 {
     public Guid Id { get; set; } = Guid.NewGuid();
     public string? UserId { get; set; } // Links to ASP.NET Identity User
-    public string FullName { get; set; } = string.Empty;
+    public string FullName { get; set; } = string.Empty; // Encrypted at rest
     public DateOnly DateOfBirth { get; set; }
     public string Gender { get; set; } = string.Empty;
 
@@ -39,7 +39,7 @@ public class Child
     public ICollection<ChildGuardian> Guardians { get; set; } = new List<ChildGuardian>();
     public ICollection<Consent> Consents { get; set; } = new List<Consent>();
 
-    // Helper property (not mapped to DB) for age-banded UI later
+    /// <summary>Computed age in years used for age-banded check-in UI (4-9 vs 10+).</summary>
     public int Age
     {
         get
@@ -63,7 +63,7 @@ public class Guardian
     public ICollection<ChildGuardian> Children { get; set; } = new List<ChildGuardian>();
 }
 
-// Many-to-many join table between Child and Guardian
+/// <summary>Many-to-many link between a student and verified guardians.</summary>
 public class ChildGuardian
 {
     public Guid ChildId { get; set; }
@@ -72,7 +72,7 @@ public class ChildGuardian
     public Guid GuardianId { get; set; }
     public Guardian Guardian { get; set; } = null!;
 
-    public string Relationship { get; set; } = "Parent"; // e.g., Mother, Father, Legal Guardian
+    public string Relationship { get; set; } = "Parent";
 }
 
 public class Consent

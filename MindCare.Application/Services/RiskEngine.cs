@@ -1,11 +1,10 @@
 using Microsoft.EntityFrameworkCore;
+using MindCare.Application.DTOs;
 using MindCare.Application.Interfaces;
 using MindCare.Domain.Entities;
 using MindCare.Domain.Enums;
 
 namespace MindCare.Application.Services;
-
-public record RiskEvaluationResult(RiskLevel Level, List<string> TriggeredReasons);
 
 public interface IRiskEngine
 {
@@ -16,8 +15,16 @@ public interface IRiskEngine
         IReadOnlyList<int> chronologicalLastThreeMoods);
 
     Task<RiskEvaluationResult> EvaluateAssessmentAsync(Assessment assessment, CancellationToken ct = default);
+    Task<RiskEvaluationResult> EvaluateMoodTrendAsync(Guid childId, CancellationToken ct = default);
 }
 
+/// <summary>
+/// Deterministic, explainable screening risk evaluator.
+/// Rules:
+/// 1. Any positive self-harm response -> Critical (immediate human counselor review).
+/// 2. Total score >= configured cutoff -> High.
+/// 3. Strictly declining mood over last 3 check-ins -> Moderate.
+/// </summary>
 public class RiskEngine(IApplicationDbContext db) : IRiskEngine
 {
     public RiskEvaluationResult Evaluate(
@@ -29,7 +36,7 @@ public class RiskEngine(IApplicationDbContext db) : IRiskEngine
         var reasons = new List<string>();
         var level = RiskLevel.Low;
 
-        // Rule 1: Any positive self-harm item => CRITICAL (immediate counselor review)
+        // Rule 1: Self-harm endorsement escalates immediately to Critical
         if (responses.Any(r => r.IsSelfHarm && r.ScoreValue > 0))
         {
             level = RiskLevel.Critical;
@@ -37,18 +44,15 @@ public class RiskEngine(IApplicationDbContext db) : IRiskEngine
             return new RiskEvaluationResult(level, reasons);
         }
 
-        // Rule 2: Total score >= configurable cutoff => HIGH
+        // Rule 2: Total screening score >= configured threshold
         if (totalScore >= highRiskCutoff)
         {
             level = RiskLevel.High;
             reasons.Add($"Total score ({totalScore}) met or exceeded configured cutoff ({highRiskCutoff}).");
         }
 
-        // Rule 3: Strictly declining trend over last 3 mood check-ins => MODERATE
-        // Expects chronological order: [oldest, middle, newest] e.g. [5, 3, 1]
-        if (chronologicalLastThreeMoods.Count == 3 &&
-            chronologicalLastThreeMoods[0] > chronologicalLastThreeMoods[1] &&
-            chronologicalLastThreeMoods[1] > chronologicalLastThreeMoods[2])
+        // Rule 3: Strictly declining 3-check-in mood trend [oldest -> middle -> newest]
+        if (IsStrictlyDecliningTrend(chronologicalLastThreeMoods))
         {
             if (level < RiskLevel.Moderate)
                 level = RiskLevel.Moderate;
@@ -71,7 +75,7 @@ public class RiskEngine(IApplicationDbContext db) : IRiskEngine
         var rule = await db.RiskRules
             .FirstOrDefaultAsync(r => r.IsActive && r.QuestionnaireCode == questionnaire.Code, ct);
 
-        int highCutoff = rule?.ThresholdValue ?? 10; // Fallback if no rule configured
+        int highCutoff = rule?.ThresholdValue ?? 10;
 
         var questionMap = questionnaire.Questions.ToDictionary(q => q.Id);
         var responsePairs = assessment.Responses
@@ -80,17 +84,30 @@ public class RiskEngine(IApplicationDbContext db) : IRiskEngine
             .ToList();
 
         int totalScore = assessment.Scores.FirstOrDefault(s => s.Domain == "Total")?.Score ?? 0;
+        var lastThreeMoods = await GetChronologicalLastThreeMoodsAsync(assessment.ChildId, ct);
 
-        // Fetch last 3 mood check-ins and reverse to chronological order [oldest -> newest]
+        return Evaluate(responsePairs, totalScore, highCutoff, lastThreeMoods);
+    }
+
+    public async Task<RiskEvaluationResult> EvaluateMoodTrendAsync(Guid childId, CancellationToken ct = default)
+    {
+        var lastThreeMoods = await GetChronologicalLastThreeMoodsAsync(childId, ct);
+        return Evaluate(Array.Empty<(bool, int)>(), totalScore: 0, highRiskCutoff: int.MaxValue, lastThreeMoods);
+    }
+
+    private async Task<List<int>> GetChronologicalLastThreeMoodsAsync(Guid childId, CancellationToken ct)
+    {
         var lastThreeMoods = await db.MoodCheckins
-            .Where(m => m.ChildId == assessment.ChildId)
+            .Where(m => m.ChildId == childId)
             .OrderByDescending(m => m.LoggedAt)
             .Take(3)
             .Select(m => m.MoodScore)
             .ToListAsync(ct);
 
         lastThreeMoods.Reverse();
-
-        return Evaluate(responsePairs, totalScore, highCutoff, lastThreeMoods);
+        return lastThreeMoods;
     }
+
+    private static bool IsStrictlyDecliningTrend(IReadOnlyList<int> moods) =>
+        moods.Count == 3 && moods[0] > moods[1] && moods[1] > moods[2];
 }

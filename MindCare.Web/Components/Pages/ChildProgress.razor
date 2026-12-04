@@ -1,0 +1,234 @@
+@page "/progress"
+@rendermode InteractiveServer
+@attribute [Authorize(Roles = "Counselor,Admin,Guardian")]
+
+@using System.Security.Claims
+@using Microsoft.AspNetCore.Authorization
+@using Microsoft.EntityFrameworkCore
+@using MindCare.Application.DTOs
+@using MindCare.Application.Interfaces
+@using MindCare.Application.Services
+@using MindCare.Domain.Entities
+@using MindCare.Domain.Enums
+
+@inject AuthenticationStateProvider AuthenticationStateProvider
+@inject IApplicationDbContext Db
+@inject IDashboardService DashboardService
+@inject IAuditService AuditService
+@inject IJSRuntime JS
+
+<PageTitle>Progress &amp; Multi-Informant View — MindCare</PageTitle>
+
+<section class="mc-page-heading mb-4">
+    <span class="mc-section-kicker">Longitudinal &amp; multi-informant tracking</span>
+    <h1 class="fw-bold mb-1">Student progress &amp; informant comparison</h1>
+    <p class="text-muted mb-0">View screening trajectories over time alongside Child, Parent, and Teacher reports side by side.</p>
+</section>
+
+@if (IsLoading)
+{
+    <div class="mc-panel"><p class="mb-0 text-muted">Loading student records&hellip;</p></div>
+}
+else if (SelectableChildren.Count == 0)
+{
+    <div class="mc-panel"><p class="mb-0 text-muted">No students available for your account.</p></div>
+}
+else
+{
+    <div class="mc-panel mb-4">
+        <div class="row g-3 align-items-end">
+            <div class="col-md-6">
+                <label class="form-label fw-semibold" for="progressChild">Select student</label>
+                <select id="progressChild" class="form-select" @onchange="OnChildChangedAsync">
+                    @foreach (var child in SelectableChildren)
+                    {
+                        <option value="@child.Id" selected="@(child.Id == SelectedChildId)">
+                            @child.FullName (@child.Classroom.Name)
+                        </option>
+                    }
+                </select>
+            </div>
+            <div class="col-md-6 text-md-end">
+                <span class="badge bg-light text-dark border">Screening scores only &mdash; not a diagnosis</span>
+            </div>
+        </div>
+    </div>
+
+    <div class="row g-4 mb-4">
+        <div class="col-lg-6">
+            <div class="mc-panel h-100">
+                <h2 class="h5 fw-bold mb-3">Individual Progress Over Time</h2>
+                @if (ProgressPoints.Count == 0)
+                {
+                    <p class="text-muted mb-0">No screening assessments recorded yet for this student.</p>
+                }
+                else
+                {
+                    <canvas id="childProgressChart" height="190"></canvas>
+                    <div class="table-responsive mt-3">
+                        <table class="table table-sm small mb-0">
+                            <thead class="table-light">
+                                <tr>
+                                    <th>Date (UTC)</th>
+                                    <th>Tool</th>
+                                    <th>Informant</th>
+                                    <th>Total Score</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                @foreach (var point in ProgressPoints)
+                                {
+                                    <tr>
+                                        <td>@point.Date.ToString("yyyy-MM-dd")</td>
+                                        <td>@point.QuestionnaireCode</td>
+                                        <td>@point.Respondent</td>
+                                        <td><strong>@point.TotalScore</strong></td>
+                                    </tr>
+                                }
+                            </tbody>
+                        </table>
+                    </div>
+                }
+            </div>
+        </div>
+
+        <div class="col-lg-6">
+            <div class="mc-panel h-100">
+                <h2 class="h5 fw-bold mb-3">Multi-Informant Comparison (Child vs. Parent vs. Teacher)</h2>
+                @if (MultiInformantRows.Count == 0)
+                {
+                    <p class="text-muted mb-0">No domain scores available yet to compare across informants.</p>
+                }
+                else
+                {
+                    <canvas id="multiInformantChart" height="190"></canvas>
+                    <div class="table-responsive mt-3">
+                        <table class="table table-bordered table-sm align-middle small mb-0">
+                            <thead class="table-light">
+                                <tr>
+                                    <th>Domain</th>
+                                    <th>Child</th>
+                                    <th>Parent</th>
+                                    <th>Teacher</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                @foreach (var row in MultiInformantRows)
+                                {
+                                    <tr class="@(row.Domain == "Total" ? "table-light fw-bold" : "")">
+                                        <td>@row.Domain</td>
+                                        <td>@(row.ChildScore?.ToString() ?? "—")</td>
+                                        <td>@(row.ParentScore?.ToString() ?? "—")</td>
+                                        <td>@(row.TeacherScore?.ToString() ?? "—")</td>
+                                    </tr>
+                                }
+                            </tbody>
+                        </table>
+                    </div>
+                }
+            </div>
+        </div>
+    </div>
+}
+
+@code {
+    [SupplyParameterFromQuery]
+    public Guid? ChildId { get; set; }
+
+    private List<Child> SelectableChildren = new();
+    private Guid SelectedChildId;
+    private List<ChildProgressPointDto> ProgressPoints = new();
+    private List<MultiInformantDomainRowDto> MultiInformantRows = new();
+    private bool IsLoading = true;
+    private bool ShouldRenderCharts;
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            var auth = await AuthenticationStateProvider.GetAuthenticationStateAsync();
+            var user = auth.User;
+            var userId = user.FindFirstValue(ClaimTypes.NameIdentifier) ?? string.Empty;
+
+            if (user.IsInRole(nameof(UserRole.Guardian)) && !user.IsInRole(nameof(UserRole.Admin)) && !user.IsInRole(nameof(UserRole.Counselor)))
+            {
+                var guardian = await Db.Guardians.SingleOrDefaultAsync(g => g.UserId == userId);
+                if (guardian is not null)
+                {
+                    SelectableChildren = (await Db.ChildGuardians
+                        .Where(cg => cg.GuardianId == guardian.Id)
+                        .Include(cg => cg.Child).ThenInclude(c => c.Classroom)
+                        .Select(cg => cg.Child)
+                        .ToListAsync())
+                        .OrderBy(c => c.FullName)
+                        .ToList();
+                }
+            }
+            else
+            {
+                SelectableChildren = (await Db.Children
+                    .Include(c => c.Classroom)
+                    .ToListAsync())
+                    .OrderBy(c => c.FullName)
+                    .ToList();
+            }
+
+            if (SelectableChildren.Count > 0)
+            {
+                SelectedChildId = ChildId.HasValue && SelectableChildren.Any(c => c.Id == ChildId.Value)
+                    ? ChildId.Value
+                    : SelectableChildren[0].Id;
+
+                await LoadSelectedChildDataAsync();
+            }
+        }
+        finally
+        {
+            IsLoading = false;
+        }
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!ShouldRenderCharts)
+            return;
+
+        ShouldRenderCharts = false;
+
+        if (ProgressPoints.Count > 0)
+        {
+            var labels = ProgressPoints.Select(p => $"{p.Date:MM-dd} ({p.QuestionnaireCode})").ToArray();
+            var values = ProgressPoints.Select(p => p.TotalScore).ToArray();
+            await JS.InvokeVoidAsync("mindcareCharts.renderLineChart", "childProgressChart", labels, values, "Total Screening Score");
+        }
+
+        if (MultiInformantRows.Count > 0)
+        {
+            var domains = MultiInformantRows.Select(r => r.Domain).ToArray();
+            var datasets = new object[]
+            {
+                new { label = "Child", data = MultiInformantRows.Select(r => r.ChildScore ?? 0).ToArray() },
+                new { label = "Parent", data = MultiInformantRows.Select(r => r.ParentScore ?? 0).ToArray() },
+                new { label = "Teacher", data = MultiInformantRows.Select(r => r.TeacherScore ?? 0).ToArray() }
+            };
+            await JS.InvokeVoidAsync("mindcareCharts.renderGroupedBarChart", "multiInformantChart", domains, datasets);
+        }
+    }
+
+    private async Task OnChildChangedAsync(ChangeEventArgs e)
+    {
+        if (Guid.TryParse(e.Value?.ToString(), out var childId))
+        {
+            SelectedChildId = childId;
+            await LoadSelectedChildDataAsync();
+        }
+    }
+
+    private async Task LoadSelectedChildDataAsync()
+    {
+        ProgressPoints = await DashboardService.GetChildProgressAsync(SelectedChildId);
+        MultiInformantRows = await DashboardService.GetMultiInformantComparisonAsync(SelectedChildId);
+        await AuditService.LogViewAsync("ChildProgress", SelectedChildId.ToString(), "Viewed progress and multi-informant summary.");
+        ShouldRenderCharts = true;
+    }
+}

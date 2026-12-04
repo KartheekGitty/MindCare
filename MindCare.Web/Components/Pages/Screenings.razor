@@ -1,0 +1,433 @@
+@page "/screenings"
+@rendermode InteractiveServer
+@attribute [Authorize(Roles = "Child,Guardian,Teacher")]
+
+@using System.Security.Claims
+@using Microsoft.AspNetCore.Authorization
+@using Microsoft.EntityFrameworkCore
+@using MindCare.Application.DTOs
+@using MindCare.Application.Interfaces
+@using MindCare.Application.Services
+@using MindCare.Domain.Entities
+@using MindCare.Domain.Enums
+
+@inject AuthenticationStateProvider AuthenticationStateProvider
+@inject IApplicationDbContext Db
+@inject IConsentService ConsentService
+@inject IAssessmentService AssessmentService
+@inject ILogger<Screenings> Logger
+@inject IHostEnvironment Env
+
+<PageTitle>Screenings — MindCare</PageTitle>
+
+<section class="mc-page-heading mb-4">
+    <span class="mc-section-kicker">Well-being screening</span>
+    <h1 class="fw-bold mb-1">Guided screenings</h1>
+    <p class="text-muted mb-0">Screening helps identify support needs early. It never diagnoses any condition.</p>
+</section>
+
+@if (!string.IsNullOrWhiteSpace(ErrorMessage))
+{
+    <div class="alert alert-danger" role="alert">@ErrorMessage</div>
+}
+
+@if (LastResult is not null)
+{
+    <div class="mc-panel mb-4">
+        <span class="mc-section-kicker">Submission recorded</span>
+        <h2 class="h4">Thank you for completing the screening</h2>
+        <p class="text-muted mb-3">
+            Submitted on @LastResult.Assessment.CompletedOn.ToString("yyyy-MM-dd HH:mm") UTC.
+            MindCare screens and flags potential support needs; it never diagnoses.
+        </p>
+
+        @if (!IsChild)
+        {
+            <div class="d-flex flex-wrap gap-2 mb-3">
+                @foreach (var score in LastResult.Assessment.Scores)
+                {
+                    <span class="badge bg-light text-dark border px-3 py-2">
+                        @score.Domain: <strong>@score.Score</strong>
+                    </span>
+                }
+            </div>
+        }
+
+        @if (LastResult.TriggeredAlert is not null)
+        {
+            <div class="alert @(LastResult.TriggeredAlert.IsUrgentSelfHarm ? "alert-danger" : "alert-warning") mb-0" role="status">
+                <strong>Counselor notified:</strong>
+                @if (IsChild)
+                {
+                    <span>A school counselor has been alerted so someone supportive can check in with you soon. If you need help right now, call Tele-MANAS (<strong>14416</strong>) or CHILDLINE (<strong>1098</strong>).</span>
+                }
+                else
+                {
+                    <span>Flagged at <strong>@LastResult.RiskEvaluation.Level</strong> priority for counselor follow-up.</span>
+                }
+            </div>
+        }
+        else
+        {
+            <div class="alert alert-success mb-0" role="status">
+                No elevated risk flags were triggered by this screening.
+            </div>
+        }
+    </div>
+}
+
+@if (IsLoading)
+{
+    <div class="mc-panel"><p class="mb-0 text-muted">Loading screening options&hellip;</p></div>
+}
+else if (SelectableChildren.Count == 0)
+{
+    <div class="mc-panel">
+        <h2 class="h5">No linked students available</h2>
+        <p class="text-muted mb-0">Ask your school administrator to link your account before submitting a screening.</p>
+    </div>
+}
+else
+{
+    @if (IsChild || IsGuardian)
+    {
+        <section class="mc-panel mb-4" aria-labelledby="studentSelectionHeading">
+            <span class="mc-section-kicker">@(IsChild ? "Student portal" : "Parent portal")</span>
+            <h2 id="studentSelectionHeading" class="h4">@(IsChild ? "Who is taking this screening?" : "Which student is this screening for?")</h2>
+            <p class="text-muted">Choose a student first. The screening and its results will be saved to that student's record.</p>
+            @if (Env.IsDevelopment() && IsChild)
+            {
+                <p class="small text-warning-emphasis">Prototype demo account: you can select any of the seeded students. This shared account is for Development demonstrations only.</p>
+            }
+
+            <div class="row g-3">
+                @foreach (var child in SelectableChildren)
+                {
+                    <div class="col-sm-6 col-lg-4">
+                        <button type="button"
+                                class="btn text-start w-100 h-100 border rounded-3 p-3 @(SelectedChildId == child.Id ? "border-primary bg-primary-subtle" : "bg-white")"
+                                aria-pressed="@(SelectedChildId == child.Id)"
+                                disabled="@IsSubmitting"
+                                @onclick="() => OnStudentSelectedAsync(child.Id)">
+                            <strong class="d-block">@child.FullName</strong>
+                            <span class="small text-muted">@child.ClassroomName</span>
+                            @if (SelectedChildId == child.Id)
+                            {
+                                <span class="badge text-bg-primary d-block mt-2">Selected for screening</span>
+                            }
+                        </button>
+                    </div>
+                }
+            </div>
+        </section>
+    }
+
+    @if ((IsChild || IsGuardian) && SelectedChildId == Guid.Empty)
+    {
+        <div class="mc-panel mb-4">
+            <p class="mb-0 text-muted">Select a student above to load their screening form.</p>
+        </div>
+    }
+    else
+    {
+        <div class="mc-panel mb-4">
+            <div class="row g-3">
+                @if (!IsChild && !IsGuardian)
+                {
+                    <div class="col-md-6">
+                        <label class="form-label fw-semibold" for="childSelect">Student</label>
+                        <select id="childSelect" class="form-select" value="@SelectedChildId" disabled="@IsSubmitting" @onchange="OnChildChangedAsync">
+                            @foreach (var child in SelectableChildren)
+                            {
+                                <option value="@child.Id">@child.FullName (@child.ClassroomName)</option>
+                            }
+                        </select>
+                    </div>
+                }
+
+                <div class="@(IsChild ? "col-12" : "col-md-6")">
+                    <label class="form-label fw-semibold" for="questionnaireSelect">Screening questionnaire</label>
+                    <select id="questionnaireSelect" class="form-select" value="@SelectedQuestionnaireId" disabled="@IsSubmitting" @onchange="OnQuestionnaireChanged">
+                        @foreach (var q in Questionnaires)
+                        {
+                            <option value="@q.Id">@q.Code — @q.Title</option>
+                        }
+                    </select>
+                </div>
+            </div>
+
+            @if (SelectedChild is not null)
+            {
+                <p class="small text-muted mt-3 mb-0">Screening record will be saved for: <strong>@SelectedChild.FullName</strong> (@SelectedChild.ClassroomName).</p>
+            }
+
+            @if (IsCheckingConsent)
+            {
+                <p class="small text-muted mt-3 mb-0" role="status">Checking consent for the selected student…</p>
+            }
+            else if (!HasActiveConsent)
+            {
+                <div class="mc-checkin-consent mt-3 mb-0" role="status">
+                    <strong>Screening blocked by privacy gatekeeper.</strong>
+                    <span>Both active guardian consent and student assent are required before submitting a screening.</span>
+                    @if (IsChild || IsGuardian)
+                    {
+                        <a href="/consent">Review consent status</a>
+                    }
+                </div>
+            }
+        </div>
+    }
+
+    @if (SelectedQuestionnaire is not null && (!(IsChild || IsGuardian) || SelectedChildId != Guid.Empty))
+    {
+        <div class="mc-panel">
+            <div class="d-flex flex-wrap justify-content-between align-items-start gap-2 mb-3">
+                <div>
+                    <span class="mc-section-kicker">@SelectedQuestionnaire.Code (v@(SelectedQuestionnaire.Version))</span>
+                    <h2 class="h4 mb-1">@SelectedQuestionnaire.Title</h2>
+                    <small class="text-muted">@SelectedQuestionnaire.LicensingNote</small>
+                </div>
+            </div>
+
+            @foreach (var question in SelectedQuestionnaire.Questions.OrderBy(q => q.OrderIndex))
+            {
+                <div class="border rounded-3 p-3 mb-3 @(question.IsSelfHarmIndicator ? "border-warning bg-light" : "")">
+                    <p class="fw-semibold mb-2">@question.OrderIndex. @question.Text</p>
+                    <div class="d-flex flex-wrap gap-3">
+                        @foreach (var option in question.Options.OrderBy(o => o.ScoreValue))
+                        {
+                            var inputId = $"q-{question.Id}-o-{option.Id}";
+                            var isChecked = SelectedAnswers.TryGetValue(question.Id, out var chosenId) && chosenId == option.Id;
+                            <div class="form-check">
+                                <input class="form-check-input"
+                                       type="radio"
+                                       name="@($"question-{question.Id}")"
+                                       id="@inputId"
+                                       checked="@isChecked"
+                                       @onchange="() => SelectOption(question.Id, option.Id)" />
+                                <label class="form-check-label" for="@inputId">@option.Label</label>
+                            </div>
+                        }
+                    </div>
+                </div>
+            }
+
+            <button class="btn mc-save-button"
+                    disabled="@(!CanSubmit)"
+                    @onclick="SubmitAsync">
+                @(IsSubmitting ? "Submitting..." : "Submit screening")
+            </button>
+        </div>
+    }
+}
+
+@code {
+    private sealed record ChildChoice(Guid Id, string FullName, string ClassroomName);
+
+    [SupplyParameterFromQuery]
+    public Guid? ChildId { get; set; }
+
+    private readonly List<ChildChoice> SelectableChildren = new();
+    private List<Questionnaire> Questionnaires = new();
+    private readonly Dictionary<Guid, Guid> SelectedAnswers = new();
+
+    private Guid SelectedChildId;
+    private Guid SelectedQuestionnaireId;
+    private string UserId = string.Empty;
+    private RespondentType CurrentRespondent;
+    private bool IsChild;
+    private bool IsGuardian;
+    private bool IsTeacher;
+    private bool HasActiveConsent;
+    private bool IsCheckingConsent;
+    private bool IsLoading = true;
+    private bool IsSubmitting;
+    private string? ErrorMessage;
+    private AssessmentSubmissionResult? LastResult;
+
+    private Questionnaire? SelectedQuestionnaire =>
+        Questionnaires.FirstOrDefault(q => q.Id == SelectedQuestionnaireId);
+
+    private ChildChoice? SelectedChild =>
+        SelectableChildren.FirstOrDefault(child => child.Id == SelectedChildId);
+
+    private bool CanSubmit =>
+        !IsSubmitting
+        && !IsCheckingConsent
+        && HasActiveConsent
+        && SelectedChildId != Guid.Empty
+        && SelectedQuestionnaire is not null
+        && SelectedQuestionnaire.Questions.All(q => SelectedAnswers.ContainsKey(q.Id));
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            var auth = await AuthenticationStateProvider.GetAuthenticationStateAsync();
+            var user = auth.User;
+            UserId = user.FindFirstValue(ClaimTypes.NameIdentifier) ?? string.Empty;
+            IsChild = user.IsInRole(nameof(UserRole.Child));
+            IsGuardian = user.IsInRole(nameof(UserRole.Guardian));
+            IsTeacher = user.IsInRole(nameof(UserRole.Teacher));
+
+            CurrentRespondent = IsChild
+                ? RespondentType.Child
+                : IsGuardian
+                    ? RespondentType.Parent
+                    : RespondentType.Teacher;
+
+            await LoadSelectableChildrenAsync();
+            Questionnaires = await AssessmentService.GetActiveQuestionnairesAsync(CurrentRespondent);
+
+            if (SelectableChildren.Count > 0)
+            {
+                if (IsGuardian && ChildId.HasValue
+                    && SelectableChildren.Any(child => child.Id == ChildId.Value))
+                {
+                    await SelectStudentAsync(ChildId.Value);
+                }
+                else if (!IsChild && !IsGuardian)
+                {
+                    SelectedChildId = SelectableChildren[0].Id;
+                    await SelectStudentAsync(SelectedChildId);
+                }
+            }
+
+            if (Questionnaires.Count > 0)
+                SelectedQuestionnaireId = Questionnaires[0].Id;
+        }
+        finally
+        {
+            IsLoading = false;
+        }
+    }
+
+    private async Task LoadSelectableChildrenAsync()
+    {
+        if (IsChild)
+        {
+            var children = await Db.Children
+                .Where(c => c.UserId == UserId)
+                .Include(c => c.Classroom)
+                .ToListAsync();
+            foreach (var child in children.OrderBy(c => c.FullName))
+                SelectableChildren.Add(new ChildChoice(child.Id, child.FullName, child.Classroom.Name));
+        }
+        else if (IsGuardian)
+        {
+            var guardian = await Db.Guardians.SingleOrDefaultAsync(g => g.UserId == UserId);
+            if (guardian is not null)
+            {
+                var linked = await Db.ChildGuardians
+                    .Where(cg => cg.GuardianId == guardian.Id)
+                    .Include(cg => cg.Child).ThenInclude(c => c.Classroom)
+                    .ToListAsync();
+
+                foreach (var link in linked.OrderBy(l => l.Child.FullName))
+                    SelectableChildren.Add(new ChildChoice(link.ChildId, link.Child.FullName, link.Child.Classroom.Name));
+            }
+        }
+        else if (IsTeacher)
+        {
+            var allChildren = await Db.Children
+                .Include(c => c.Classroom)
+                .ToListAsync();
+
+            foreach (var child in allChildren.OrderBy(c => c.Classroom.Name).ThenBy(c => c.FullName))
+                SelectableChildren.Add(new ChildChoice(child.Id, child.FullName, child.Classroom.Name));
+        }
+    }
+
+    private async Task OnChildChangedAsync(ChangeEventArgs e)
+    {
+        if (Guid.TryParse(e.Value?.ToString(), out var childId)
+            && SelectableChildren.Any(child => child.Id == childId))
+        {
+            await SelectStudentAsync(childId);
+        }
+    }
+
+    private async Task OnStudentSelectedAsync(Guid childId)
+    {
+        if (SelectableChildren.Any(child => child.Id == childId))
+            await SelectStudentAsync(childId);
+    }
+
+    private async Task SelectStudentAsync(Guid childId)
+    {
+        SelectedChildId = childId;
+        SelectedAnswers.Clear();
+        LastResult = null;
+        ErrorMessage = null;
+        HasActiveConsent = false;
+        IsCheckingConsent = true;
+        try
+        {
+            var hasConsent = await ConsentService.HasActiveConsentAndAssentAsync(childId);
+            if (SelectedChildId == childId)
+                HasActiveConsent = hasConsent;
+        }
+        finally
+        {
+            if (SelectedChildId == childId)
+                IsCheckingConsent = false;
+        }
+    }
+
+    private void OnQuestionnaireChanged(ChangeEventArgs e)
+    {
+        if (Guid.TryParse(e.Value?.ToString(), out var qId))
+        {
+            SelectedQuestionnaireId = qId;
+            SelectedAnswers.Clear();
+            LastResult = null;
+        }
+    }
+
+    private void SelectOption(Guid questionId, Guid optionId) =>
+        SelectedAnswers[questionId] = optionId;
+
+    private async Task SubmitAsync()
+    {
+        if (!CanSubmit || SelectedQuestionnaire is null)
+            return;
+
+        ErrorMessage = null;
+        IsSubmitting = true;
+        try
+        {
+            var answers = SelectedAnswers
+                .Select(kvp => new SubmitResponseDto(kvp.Key, kvp.Value))
+                .ToList();
+
+            LastResult = await AssessmentService.SubmitAssessmentAsync(
+                SelectedChildId,
+                SelectedQuestionnaire.Id,
+                CurrentRespondent,
+                UserId,
+                answers);
+
+            SelectedAnswers.Clear();
+        }
+        catch (UnauthorizedAccessException ex)
+        {
+            Logger.LogWarning(ex, "A screening was submitted for a student not linked to the signed-in account.");
+            ErrorMessage = "Your account is no longer linked to that student. Select a linked student or contact your school.";
+        }
+        catch (InvalidOperationException ex)
+        {
+            ErrorMessage = ex.Message;
+            HasActiveConsent = await ConsentService.HasActiveConsentAndAssentAsync(SelectedChildId);
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "Error submitting screening assessment.");
+            ErrorMessage = "The screening could not be saved right now. Please try again.";
+        }
+        finally
+        {
+            IsSubmitting = false;
+        }
+    }
+}

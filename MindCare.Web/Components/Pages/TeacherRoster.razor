@@ -1,0 +1,128 @@
+@page "/teacher/roster"
+@rendermode InteractiveServer
+@attribute [Authorize(Policy = "TeacherOrAdmin")]
+
+@using Microsoft.AspNetCore.Authorization
+@using MindCare.Application.DTOs
+@using MindCare.Application.Services
+@using MindCare.Domain.Entities
+
+@inject ISchoolManagementService SchoolService
+
+<PageTitle>Class Roster — MindCare</PageTitle>
+
+<section class="mc-page-heading mb-4">
+    <span class="mc-section-kicker">Classroom overview</span>
+    <h1 class="fw-bold mb-1">Teacher class roster</h1>
+    <p class="text-muted mb-0">
+        Displays only consent status and whether a student currently has an active counselor attention flag.
+        Raw assessment responses, mood notes, and confidential case notes are never visible here.
+    </p>
+</section>
+
+<div class="mc-panel mb-4">
+    <div class="row g-3 align-items-end">
+        <div class="col-md-6">
+            <label class="form-label fw-semibold" for="classSelect">Select classroom</label>
+            <select id="classSelect" class="form-select" @onchange="OnClassChangedAsync">
+                @foreach (var cls in Classrooms)
+                {
+                    <option value="@cls.Id" selected="@(cls.Id == SelectedClassId)">
+                        @cls.School.Name — @cls.Name
+                    </option>
+                }
+            </select>
+        </div>
+        <div class="col-md-6 text-md-end">
+            <a class="btn btn-outline-primary" href="/screenings">Submit Teacher Screening (SDQ-Teacher)</a>
+        </div>
+    </div>
+</div>
+
+@if (IsLoading)
+{
+    <div class="mc-panel"><p class="mb-0 text-muted">Loading classroom roster&hellip;</p></div>
+}
+else if (Roster.Count == 0)
+{
+    <div class="mc-panel"><p class="mb-0 text-muted">No students enrolled in this classroom.</p></div>
+}
+else
+{
+    <div class="mc-panel">
+        <div class="table-responsive">
+            <table class="table table-hover align-middle mb-0">
+                <thead class="table-light">
+                    <tr>
+                        <th>Student</th>
+                        <th>Classroom</th>
+                        <th>Consent &amp; Assent</th>
+                        <th>Counselor Attention</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var student in Roster)
+                    {
+                        <tr>
+                            <td class="fw-semibold">@student.ChildName</td>
+                            <td>@student.ClassName</td>
+                            <td>
+                                @if (student.HasActiveConsent)
+                                {
+                                    <span class="badge bg-success">Active</span>
+                                }
+                                else
+                                {
+                                    <span class="badge bg-secondary">Pending</span>
+                                }
+                            </td>
+                            <td>
+                                @if (student.NeedsAttention)
+                                {
+                                    <span class="badge bg-warning text-dark">Needs Attention</span>
+                                }
+                                else
+                                {
+                                    <span class="badge bg-light text-dark border">Clear</span>
+                                }
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    </div>
+}
+
+@code {
+    private List<Classroom> Classrooms = new();
+    private List<TeacherChildStatusDto> Roster = new();
+    private Guid SelectedClassId;
+    private bool IsLoading = true;
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            Classrooms = await SchoolService.GetClassroomsAsync();
+            if (Classrooms.Count > 0)
+            {
+                SelectedClassId = Classrooms[0].Id;
+                Roster = await SchoolService.GetTeacherClassRosterAsync(SelectedClassId);
+            }
+        }
+        finally
+        {
+            IsLoading = false;
+        }
+    }
+
+    private async Task OnClassChangedAsync(ChangeEventArgs e)
+    {
+        if (Guid.TryParse(e.Value?.ToString(), out var classId))
+        {
+            SelectedClassId = classId;
+            Roster = await SchoolService.GetTeacherClassRosterAsync(classId);
+        }
+    }
+}

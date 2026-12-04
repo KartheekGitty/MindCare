@@ -13,7 +13,7 @@ public class ApplicationDbContext : IdentityDbContext<ApplicationUser>, IApplica
     {
     }
 
-    // Phase 1 & 2: Organization & Consent
+    // Organization, Enrollment & Consent
     public DbSet<School> Schools => Set<School>();
     public DbSet<Classroom> Classes => Set<Classroom>();
     public DbSet<Child> Children => Set<Child>();
@@ -21,7 +21,7 @@ public class ApplicationDbContext : IdentityDbContext<ApplicationUser>, IApplica
     public DbSet<ChildGuardian> ChildGuardians => Set<ChildGuardian>();
     public DbSet<Consent> Consents => Set<Consent>();
 
-    // Phase 3: Assessment Engine
+    // Assessment Engine
     public DbSet<Questionnaire> Questionnaires => Set<Questionnaire>();
     public DbSet<Question> Questions => Set<Question>();
     public DbSet<QuestionOption> QuestionOptions => Set<QuestionOption>();
@@ -29,23 +29,23 @@ public class ApplicationDbContext : IdentityDbContext<ApplicationUser>, IApplica
     public DbSet<Response> Responses => Set<Response>();
     public DbSet<AssessmentScore> AssessmentScores => Set<AssessmentScore>();
 
-    // Phase 4: Mood Monitoring & Risk Rules
+    // Mood Monitoring & Risk Rules
     public DbSet<MoodCheckin> MoodCheckins => Set<MoodCheckin>();
     public DbSet<RiskRule> RiskRules => Set<RiskRule>();
 
-    // Phase 5: Alerts, Interventions & Case Notes
+    // Clinical Workflow
     public DbSet<Alert> Alerts => Set<Alert>();
     public DbSet<Intervention> Interventions => Set<Intervention>();
     public DbSet<CaseNote> CaseNotes => Set<CaseNote>();
-    // Phase 6: Audit Logs & Resources
-public DbSet<AuditLog> AuditLogs => Set<AuditLog>();
-public DbSet<ResourceItem> ResourceItems => Set<ResourceItem>();
+
+    // Audit Logs & Resources
+    public DbSet<AuditLog> AuditLogs => Set<AuditLog>();
+    public DbSet<ResourceItem> ResourceItems => Set<ResourceItem>();
 
     protected override void OnModelCreating(ModelBuilder builder)
     {
         base.OnModelCreating(builder);
 
-        // Composite primary key for ChildGuardian
         builder.Entity<ChildGuardian>()
             .HasKey(cg => new { cg.ChildId, cg.GuardianId });
 
@@ -61,7 +61,7 @@ public DbSet<ResourceItem> ResourceItems => Set<ResourceItem>();
             .HasForeignKey(cg => cg.GuardianId)
             .OnDelete(DeleteBehavior.Cascade);
 
-        // Prevent multiple cascade paths in SQL Server
+        // Restrict prevents multiple cascade paths in SQL Server
         builder.Entity<Child>()
             .HasOne(c => c.School)
             .WithMany()
@@ -80,7 +80,6 @@ public DbSet<ResourceItem> ResourceItems => Set<ResourceItem>();
             .HasForeignKey(c => c.ChildId)
             .OnDelete(DeleteBehavior.Cascade);
 
-        // Phase 3: Assessment relationships
         builder.Entity<Response>()
             .HasOne(r => r.Question)
             .WithMany()
@@ -93,14 +92,12 @@ public DbSet<ResourceItem> ResourceItems => Set<ResourceItem>();
             .HasForeignKey(a => a.QuestionnaireId)
             .OnDelete(DeleteBehavior.Restrict);
 
-        // Phase 4: Mood Check-ins
         builder.Entity<MoodCheckin>()
             .HasOne(m => m.Child)
             .WithMany()
             .HasForeignKey(m => m.ChildId)
             .OnDelete(DeleteBehavior.Cascade);
 
-        // Phase 5: Alerts & Interventions
         builder.Entity<Intervention>()
             .HasOne(i => i.Child)
             .WithMany()
@@ -113,6 +110,7 @@ public DbSet<ResourceItem> ResourceItems => Set<ResourceItem>();
             .HasForeignKey(i => i.AlertId)
             .OnDelete(DeleteBehavior.Cascade);
 
+        // Column-level AES-256 encryption for sensitive PII & clinical text
         var encryptionConverter = new AesEncryptionConverter();
         builder.Entity<Child>().Property(c => c.FullName).HasConversion(encryptionConverter);
         builder.Entity<CaseNote>().Property(n => n.Content).HasConversion(encryptionConverter);

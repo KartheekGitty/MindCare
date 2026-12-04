@@ -4,10 +4,19 @@ using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
 
 namespace MindCare.Infrastructure.Security;
 
+/// <summary>
+/// AES-256-CBC with a fresh random IV per value so identical plaintexts produce distinct ciphertexts.
+/// </summary>
 public class AesEncryptionConverter : ValueConverter<string, string>
 {
-    // In production, load a 32-byte key from Azure Key Vault / Environment Variables
-    private static readonly byte[] Key = SHA256.HashData(Encoding.UTF8.GetBytes("MindCare-Dev-Key-Replace-In-Prod-2026!"));
+    private const string DefaultDevSecret = "MindCare-Dev-Key-Replace-In-Prod-2026!";
+    private static byte[] _key = SHA256.HashData(Encoding.UTF8.GetBytes(DefaultDevSecret));
+
+    public static void ConfigureKey(string? secretKey)
+    {
+        if (!string.IsNullOrWhiteSpace(secretKey))
+            _key = SHA256.HashData(Encoding.UTF8.GetBytes(secretKey));
+    }
 
     public AesEncryptionConverter()
         : base(v => Encrypt(v), v => Decrypt(v))
@@ -16,10 +25,11 @@ public class AesEncryptionConverter : ValueConverter<string, string>
 
     public static string Encrypt(string plainText)
     {
-        if (string.IsNullOrEmpty(plainText)) return plainText;
+        if (string.IsNullOrEmpty(plainText))
+            return plainText;
 
         using var aes = Aes.Create();
-        aes.Key = Key;
+        aes.Key = _key;
         aes.GenerateIV();
 
         using var encryptor = aes.CreateEncryptor(aes.Key, aes.IV);
@@ -35,11 +45,12 @@ public class AesEncryptionConverter : ValueConverter<string, string>
 
     public static string Decrypt(string cipherText)
     {
-        if (string.IsNullOrEmpty(cipherText)) return cipherText;
+        if (string.IsNullOrEmpty(cipherText))
+            return cipherText;
 
         var fullCipher = Convert.FromBase64String(cipherText);
         using var aes = Aes.Create();
-        aes.Key = Key;
+        aes.Key = _key;
 
         var iv = new byte[aes.BlockSize / 8];
         var cipher = new byte[fullCipher.Length - iv.Length];

@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using MindCare.Application.DTOs;
 using MindCare.Application.Interfaces;
 using MindCare.Application.Services;
 using MindCare.Domain.Entities;
@@ -47,8 +48,10 @@ public class AlertPipelineTests
 
         var visibleToB = await sut.GetVisibleCaseNotesAsync(childId, "counselor-B", isAdmin: false);
         var visibleToA = await sut.GetVisibleCaseNotesAsync(childId, "counselor-A", isAdmin: false);
+        var visibleToAdmin = await sut.GetVisibleCaseNotesAsync(childId, "admin-1", isAdmin: true);
 
         Assert.Single(visibleToB);
         Assert.Equal(2, visibleToA.Count);
+        Assert.Equal(2, visibleToAdmin.Count);
     }
 }

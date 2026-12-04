@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="utf-8"?>
+<root>
+  <resheader name="resmimetype">
+    <value>text/microsoft-resx</value>
+  </resheader>
+  <resheader name="version">
+    <value>2.0</value>
+  </resheader>
+  <resheader name="reader">
+    <value>System.Resources.ResXResourceReader, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
+  </resheader>
+  <resheader name="writer">
+    <value>System.Resources.ResXResourceWriter, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
+  </resheader>
+  <data name="Nav_Overview" xml:space="preserve"><value>अवलोकन</value></data>
+  <data name="Nav_Screenings" xml:space="preserve"><value>जांच</value></data>
+  <data name="Nav_ClassRoster" xml:space="preserve"><value>कक्षा सूची</value></data>
+  <data name="Nav_AlertQueue" xml:space="preserve"><value>अलर्ट कतार</value></data>
+  <data name="Nav_Progress" xml:space="preserve"><value>प्रगति और रिपोर्ट</value></data>
+  <data name="Nav_Insights" xml:space="preserve"><value>अंतर्दृष्टि</value></data>
+  <data name="Nav_Consent" xml:space="preserve"><value>सहमति</value></data>
+  <data name="Nav_AdminSetup" xml:space="preserve"><value>प्रशासन सेटअप</value></data>
+  <data name="Nav_AuditLogs" xml:space="preserve"><value>ऑडिट लॉग</value></data>
+  <data name="Nav_Resources" xml:space="preserve"><value>संसाधन</value></data>
+  <data name="Hero_Eyebrow" xml:space="preserve"><value>मानसिक स्वास्थ्य अवलोकन</value></data>
+  <data name="Hero_Title" xml:space="preserve"><value>छोटी जाँच। सार्थक सहयोग।</value></data>
+  <data name="Hero_Subtitle" xml:space="preserve"><value>हर छात्र को सुरक्षित और निजी रूप से अपनी भावनाएँ साझा करने का माध्यम दें ताकि परामर्शदाता समय पर सहायता कर सकें।</value></data>
+  <data name="Checkin_Title" xml:space="preserve"><value>आपका दैनिक चेक-इन</value></data>
+  <data name="Checkin_PromptYoung" xml:space="preserve"><value>वह चेहरा चुनें जो आपकी भावना के सबसे करीब हो।</value></data>
+  <data name="Checkin_PromptOlder" xml:space="preserve"><value>1 से 5 के बीच अपना मूड चुनें।</value></data>
+  <data name="Checkin_Save" xml:space="preserve"><value>चेक-इन सहेजें</value></data>
+  <data name="Help_Button" xml:space="preserve"><value>मुझे अभी मदद चाहिए</value></data>
+  <data name="Help_Title" xml:space="preserve"><value>आप अकेले नहीं हैं</value></data>
+</root>

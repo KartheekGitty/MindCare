@@ -1,34 +1,51 @@
 @page "/counselor/alerts"
 @rendermode InteractiveServer
-@implements IAsyncDisposable
+@attribute [Authorize(Policy = "ClinicalAccess")]
+@implements IDisposable
 
-@using Microsoft.AspNetCore.SignalR.Client
+@using System.Security.Claims
+@using Microsoft.AspNetCore.Authorization
 @using Microsoft.EntityFrameworkCore
+@using MindCare.Application.DTOs
 @using MindCare.Application.Interfaces
 @using MindCare.Application.Services
 @using MindCare.Domain.Entities
 @using MindCare.Domain.Enums
+@using MindCare.Web.Services
 
 @inject IAlertAndInterventionService AlertService
 @inject IApplicationDbContext Db
-@inject NavigationManager Navigation
+@inject AlertCircuitBus AlertBus
+@inject AuthenticationStateProvider AuthenticationStateProvider
+@inject IHostEnvironment Env
 
 <PageTitle>Counselor Alert Queue — MindCare</PageTitle>
 
-<div class="d-flex justify-content-between align-items-center mb-3">
+<div class="d-flex flex-wrap justify-content-between align-items-center gap-3 mb-4">
     <div>
-        <h2 class="mb-0">Counselor Alert Queue</h2>
+        <span class="mc-section-kicker">Clinical triage</span>
+        <h1 class="h2 fw-bold mb-1">Counselor alert queue</h1>
         <small class="text-muted">
-            SignalR Status:
-            <span class="badge @(IsConnected ? "bg-success" : "bg-secondary")">
-                @(IsConnected ? "Live Connected" : "Disconnected")
-            </span>
+            Live feed: <span class="badge bg-success">Connected</span>
         </small>
     </div>
 
-    <button class="btn btn-outline-danger" @onclick="SimulateCriticalAlertAsync">
-        + Simulate Critical Alert (Dev Test)
-    </button>
+    <div class="d-flex flex-wrap gap-2 align-items-center">
+        <select class="form-select form-select-sm" style="width: auto;" @onchange="OnStatusFilterChangedAsync">
+            <option value="">All statuses</option>
+            @foreach (var status in Enum.GetValues<AlertStatus>())
+            {
+                <option value="@status" selected="@(StatusFilter == status)">@status</option>
+            }
+        </select>
+
+        @if (Env.IsDevelopment())
+        {
+            <button class="btn btn-outline-danger btn-sm" @onclick="SimulateCriticalAlertAsync">
+                + Simulate Critical Alert (Dev)
+            </button>
+        }
+    </div>
 </div>
 
 @if (!string.IsNullOrEmpty(LiveBannerMessage))
@@ -39,105 +56,310 @@
     </div>
 }
 
-@if (Alerts.Count == 0)
+@if (!string.IsNullOrEmpty(StatusMessage))
 {
-    <div class="alert alert-light border">No active alerts in the queue.</div>
-}
-else
-{
-    <div class="table-responsive">
-        <table class="table table-hover align-middle">
-            <thead class="table-light">
-                <tr>
-                    <th>Priority</th>
-                    <th>Student</th>
-                    <th>Reason</th>
-                    <th>Status</th>
-                    <th>Created (UTC)</th>
-                    <th>Actions</th>
-                </tr>
-            </thead>
-            <tbody>
-                @foreach (var alert in Alerts)
-                {
-                    <tr class="@(alert.IsUrgentSelfHarm ? "table-danger" : "")">
-                        <td>
-                            <span class="badge @GetRiskBadgeClass(alert.RiskLevel)">
-                                @(alert.IsUrgentSelfHarm ? "URGENT: " : "")@alert.RiskLevel
-                            </span>
-                        </td>
-                        <td>@(alert.Child?.FullName ?? alert.ChildId.ToString())</td>
-                        <td>@alert.ReasonSummary</td>
-                        <td><span class="badge bg-dark">@alert.Status</span></td>
-                        <td>@alert.CreatedAt.ToString("yyyy-MM-dd HH:mm")</td>
-                        <td>
-                            <div class="btn-group btn-group-sm">
-                                <button class="btn btn-outline-primary"
-                                        disabled="@(alert.Status == AlertStatus.Acknowledged)"
-                                        @onclick="() => ChangeStatusAsync(alert.Id, AlertStatus.Acknowledged)">
-                                    Acknowledge
-                                </button>
-                                <button class="btn btn-outline-warning"
-                                        disabled="@(alert.Status == AlertStatus.InProgress)"
-                                        @onclick="() => ChangeStatusAsync(alert.Id, AlertStatus.InProgress)">
-                                    In Progress
-                                </button>
-                                <button class="btn btn-outline-success"
-                                        disabled="@(alert.Status == AlertStatus.Resolved)"
-                                        @onclick="() => ChangeStatusAsync(alert.Id, AlertStatus.Resolved)">
-                                    Resolve
-                                </button>
-                            </div>
-                        </td>
-                    </tr>
-                }
-            </tbody>
-        </table>
+    <div class="alert alert-success alert-dismissible fade show" role="status">
+        @StatusMessage
+        <button type="button" class="btn-close" @onclick="() => StatusMessage = null"></button>
     </div>
 }
 
-@code {
-    private HubConnection? _hubConnection;
-    private List<Alert> Alerts = new();
-    private string? LiveBannerMessage;
+<div class="row g-4">
+    <div class="@(SelectedAlert is null ? "col-12" : "col-lg-7")">
+        @if (Alerts.Count == 0)
+        {
+            <div class="mc-panel">No alerts match the current filter.</div>
+        }
+        else
+        {
+            <div class="mc-panel p-0 overflow-hidden">
+                <div class="table-responsive">
+                    <table class="table table-hover align-middle mb-0">
+                        <thead class="table-light">
+                            <tr>
+                                <th>Priority</th>
+                                <th>Student</th>
+                                <th>Reason</th>
+                                <th>Status</th>
+                                <th>Created (UTC)</th>
+                                <th>Actions</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @foreach (var alert in Alerts)
+                            {
+                                <tr class="@(alert.IsUrgentSelfHarm ? "table-danger" : "") @(SelectedAlert?.Id == alert.Id ? "table-active" : "")">
+                                    <td>
+                                        <span class="badge @GetRiskBadgeClass(alert.RiskLevel)">
+                                            @(alert.IsUrgentSelfHarm ? "URGENT: " : "")@alert.RiskLevel
+                                        </span>
+                                    </td>
+                                    <td>
+                                        <div class="fw-semibold">@(alert.Child?.FullName ?? alert.ChildId.ToString())</div>
+                                        <small class="text-muted">@alert.Child?.Classroom?.Name</small>
+                                    </td>
+                                    <td class="small">@alert.ReasonSummary</td>
+                                    <td><span class="badge bg-dark">@alert.Status</span></td>
+                                    <td class="small">@alert.CreatedAt.ToString("yyyy-MM-dd HH:mm")</td>
+                                    <td>
+                                        <div class="d-flex flex-wrap gap-1">
+                                            <button class="btn btn-sm btn-outline-secondary"
+                                                    @onclick="() => SelectAlertAsync(alert)">
+                                                Details
+                                            </button>
+                                            <button class="btn btn-sm btn-outline-primary"
+                                                    disabled="@(alert.Status == AlertStatus.Acknowledged)"
+                                                    @onclick="() => ChangeStatusAsync(alert.Id, AlertStatus.Acknowledged)">
+                                                Acknowledge
+                                            </button>
+                                            <button class="btn btn-sm btn-outline-warning"
+                                                    disabled="@(alert.Status == AlertStatus.InProgress)"
+                                                    @onclick="() => ChangeStatusAsync(alert.Id, AlertStatus.InProgress)">
+                                                In Progress
+                                            </button>
+                                            <button class="btn btn-sm btn-outline-success"
+                                                    disabled="@(alert.Status == AlertStatus.Resolved)"
+                                                    @onclick="() => ChangeStatusAsync(alert.Id, AlertStatus.Resolved)">
+                                                Resolve
+                                            </button>
+                                        </div>
+                                    </td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        }
+    </div>
 
-    private bool IsConnected => _hubConnection?.State == HubConnectionState.Connected;
+    @if (SelectedAlert is not null)
+    {
+        <div class="col-lg-5">
+            <div class="mc-panel">
+                <div class="d-flex justify-content-between align-items-start mb-3">
+                    <div>
+                        <span class="mc-section-kicker">Case workspace</span>
+                        <h2 class="h5 mb-1">@(SelectedAlert.Child?.FullName ?? "Student")</h2>
+                        <a class="small" href="/progress?childId=@SelectedAlert.ChildId">View progress &amp; multi-informant scores &rarr;</a>
+                    </div>
+                    <button type="button" class="btn-close" @onclick="() => SelectedAlert = null"></button>
+                </div>
+
+                <h3 class="h6 fw-bold mt-2">Log intervention</h3>
+                <div class="row g-2 mb-3">
+                    <div class="col-md-6">
+                        <select class="form-select form-select-sm" @bind="NewInterventionType">
+                            @foreach (var type in Enum.GetValues<InterventionType>())
+                            {
+                                <option value="@type">@type</option>
+                            }
+                        </select>
+                    </div>
+                    <div class="col-md-6">
+                        <input type="date" class="form-control form-control-sm" @bind="NewFollowUpDate" />
+                    </div>
+                    <div class="col-12">
+                        <textarea class="form-control form-control-sm" rows="2" placeholder="Intervention summary..." @bind="NewInterventionNotes"></textarea>
+                    </div>
+                    <div class="col-12">
+                        <button class="btn btn-sm btn-primary"
+                                disabled="@string.IsNullOrWhiteSpace(NewInterventionNotes)"
+                                @onclick="AddInterventionAsync">
+                            Save intervention
+                        </button>
+                    </div>
+                </div>
+
+                @if (SelectedAlert.Interventions.Count > 0)
+                {
+                    <ul class="list-group list-group-flush mb-4 small">
+                        @foreach (var item in SelectedAlert.Interventions.OrderByDescending(i => i.CreatedAt))
+                        {
+                            <li class="list-group-item px-0">
+                                <div class="d-flex justify-content-between align-items-center">
+                                    <div>
+                                        <strong>@item.Type</strong> &middot;
+                                        <span class="badge @(item.Status == "Completed" ? "bg-success" : item.Status == "Cancelled" ? "bg-secondary" : "bg-warning text-dark")">@item.Status</span>
+                                        @if (item.FollowUpDate.HasValue)
+                                        {
+                                            <span class="text-muted"> (Follow-up: @item.FollowUpDate.Value.ToString("yyyy-MM-dd"))</span>
+                                        }
+                                    </div>
+                                    <div class="btn-group btn-group-sm">
+                                        <button class="btn btn-outline-success py-0 px-1"
+                                                disabled="@(item.Status == "Completed")"
+                                                @onclick='() => UpdateInterventionStatusAsync(item.Id, "Completed")'>
+                                            Done
+                                        </button>
+                                        <button class="btn btn-outline-secondary py-0 px-1"
+                                                disabled="@(item.Status == "Cancelled")"
+                                                @onclick='() => UpdateInterventionStatusAsync(item.Id, "Cancelled")'>
+                                            Cancel
+                                        </button>
+                                    </div>
+                                </div>
+                                <div class="text-muted mt-1">@item.Notes</div>
+                            </li>
+                        }
+                    </ul>
+                }
+
+                <h3 class="h6 fw-bold">Confidential case notes (AES-256 encrypted)</h3>
+                <div class="mb-2">
+                    <textarea class="form-control form-control-sm mb-2" rows="2" placeholder="Add clinical case note..." @bind="NewCaseNoteContent"></textarea>
+                    <div class="d-flex justify-content-between align-items-center">
+                        <div class="form-check">
+                            <input id="noteConfidential" type="checkbox" class="form-check-input" @bind="NewCaseNoteConfidential" />
+                            <label class="form-check-label small" for="noteConfidential">Confidential (author &amp; admin only)</label>
+                        </div>
+                        <button class="btn btn-sm btn-outline-primary"
+                                disabled="@string.IsNullOrWhiteSpace(NewCaseNoteContent)"
+                                @onclick="AddCaseNoteAsync">
+                            Add note
+                        </button>
+                    </div>
+                </div>
+
+                @if (VisibleCaseNotes.Count == 0)
+                {
+                    <p class="small text-muted mb-0">No visible case notes for this student yet.</p>
+                }
+                else
+                {
+                    <ul class="list-group list-group-flush small mt-2">
+                        @foreach (var note in VisibleCaseNotes)
+                        {
+                            <li class="list-group-item px-0">
+                                <div class="d-flex justify-content-between">
+                                    <span class="badge @(note.IsConfidential ? "bg-secondary" : "bg-info text-dark")">
+                                        @(note.IsConfidential ? "Confidential" : "Shared Clinical")
+                                    </span>
+                                    <span class="text-muted">@note.CreatedAt.ToString("yyyy-MM-dd HH:mm")</span>
+                                </div>
+                                <div class="mt-1">@note.Content</div>
+                            </li>
+                        }
+                    </ul>
+                }
+            </div>
+        </div>
+    }
+</div>
+
+@code {
+    private List<Alert> Alerts = new();
+    private Alert? SelectedAlert;
+    private List<CaseNote> VisibleCaseNotes = new();
+    private AlertStatus? StatusFilter;
+    private string? LiveBannerMessage;
+    private string? StatusMessage;
+
+    private string CurrentUserId = string.Empty;
+    private bool IsAdmin;
+
+    private InterventionType NewInterventionType = InterventionType.CounselingSession;
+    private DateTime? NewFollowUpDate = DateTime.UtcNow.AddDays(7);
+    private string NewInterventionNotes = string.Empty;
+
+    private string NewCaseNoteContent = string.Empty;
+    private bool NewCaseNoteConfidential = true;
 
     protected override async Task OnInitializedAsync()
     {
+        var auth = await AuthenticationStateProvider.GetAuthenticationStateAsync();
+        CurrentUserId = auth.User.FindFirstValue(ClaimTypes.NameIdentifier) ?? "counselor";
+        IsAdmin = auth.User.IsInRole(nameof(UserRole.Admin));
+
+        AlertBus.OnAlertRaised += HandleLiveAlertAsync;
         await LoadAlertsAsync();
+    }
 
-        _hubConnection = new HubConnectionBuilder()
-            .WithUrl(Navigation.ToAbsoluteUri("/hubs/alerts"))
-            .WithAutomaticReconnect()
-            .Build();
-
-        _hubConnection.On<object>("ReceiveAlert", async _ =>
+    private async Task HandleLiveAlertAsync(Alert alert)
+    {
+        await InvokeAsync(async () =>
         {
             await LoadAlertsAsync();
-            LiveBannerMessage = $"New flagged case received at {DateTime.Now:HH:mm:ss}. Please review immediately.";
-            await InvokeAsync(StateHasChanged);
+            LiveBannerMessage = $"New {alert.RiskLevel} alert received at {DateTime.Now:HH:mm:ss}. Please review.";
+            StateHasChanged();
         });
-
-        await _hubConnection.StartAsync();
-        await _hubConnection.InvokeAsync("JoinCounselorGroup");
     }
 
     private async Task LoadAlertsAsync()
     {
-        Alerts = await AlertService.GetCounselorQueueAsync();
+        Alerts = await AlertService.GetCounselorQueueAsync(StatusFilter);
+        if (SelectedAlert is not null)
+        {
+            SelectedAlert = Alerts.FirstOrDefault(a => a.Id == SelectedAlert.Id);
+            if (SelectedAlert is not null)
+                VisibleCaseNotes = await AlertService.GetVisibleCaseNotesAsync(SelectedAlert.ChildId, CurrentUserId, IsAdmin);
+        }
+    }
+
+    private async Task OnStatusFilterChangedAsync(ChangeEventArgs e)
+    {
+        StatusFilter = Enum.TryParse<AlertStatus>(e.Value?.ToString(), out var parsed) ? parsed : null;
+        await LoadAlertsAsync();
+    }
+
+    private async Task SelectAlertAsync(Alert alert)
+    {
+        SelectedAlert = alert;
+        VisibleCaseNotes = await AlertService.GetVisibleCaseNotesAsync(alert.ChildId, CurrentUserId, IsAdmin);
     }
 
     private async Task ChangeStatusAsync(Guid alertId, AlertStatus newStatus)
     {
-        await AlertService.UpdateAlertStatusAsync(alertId, newStatus, "dev-counselor");
+        await AlertService.UpdateAlertStatusAsync(alertId, newStatus, CurrentUserId);
+        StatusMessage = $"Alert updated to {newStatus}.";
         await LoadAlertsAsync();
+    }
+
+    private async Task AddInterventionAsync()
+    {
+        if (SelectedAlert is null || string.IsNullOrWhiteSpace(NewInterventionNotes))
+            return;
+
+        await AlertService.AddInterventionAsync(
+            SelectedAlert.Id,
+            SelectedAlert.ChildId,
+            NewInterventionType,
+            NewInterventionNotes,
+            NewFollowUpDate,
+            CurrentUserId);
+
+        NewInterventionNotes = string.Empty;
+        StatusMessage = "Intervention recorded.";
+        await LoadAlertsAsync();
+    }
+
+    private async Task UpdateInterventionStatusAsync(Guid interventionId, string status)
+    {
+        await AlertService.UpdateInterventionStatusAsync(interventionId, status);
+        StatusMessage = $"Intervention marked {status}.";
+        await LoadAlertsAsync();
+    }
+
+    private async Task AddCaseNoteAsync()
+    {
+        if (SelectedAlert is null || string.IsNullOrWhiteSpace(NewCaseNoteContent))
+            return;
+
+        await AlertService.AddCaseNoteAsync(
+            SelectedAlert.ChildId,
+            CurrentUserId,
+            NewCaseNoteContent,
+            NewCaseNoteConfidential);
+
+        NewCaseNoteContent = string.Empty;
+        StatusMessage = "Encrypted case note saved.";
+        VisibleCaseNotes = await AlertService.GetVisibleCaseNotesAsync(SelectedAlert.ChildId, CurrentUserId, IsAdmin);
     }
 
     private async Task SimulateCriticalAlertAsync()
     {
         var child = await Db.Children.FirstOrDefaultAsync();
-        if (child == null) return;
+        if (child is null) return;
 
         var risk = new RiskEvaluationResult(
             RiskLevel.Critical,
@@ -154,9 +376,8 @@ else
         _ => "bg-secondary"
     };
 
-    public async ValueTask DisposeAsync()
+    public void Dispose()
     {
-        if (_hubConnection is not null)
-            await _hubConnection.DisposeAsync();
+        AlertBus.OnAlertRaised -= HandleLiveAlertAsync;
     }
 }

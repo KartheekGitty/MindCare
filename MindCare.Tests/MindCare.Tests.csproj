@@ -24,6 +24,7 @@
     <ProjectReference Include="..\MindCare.Domain\MindCare.Domain.csproj" />
     <ProjectReference Include="..\MindCare.Application\MindCare.Application.csproj" />
     <ProjectReference Include="..\MindCare.Infrastructure\MindCare.Infrastructure.csproj" />
+    <ProjectReference Include="..\MindCare.Web\MindCare.Web.csproj" />
   </ItemGroup>
 
 </Project>

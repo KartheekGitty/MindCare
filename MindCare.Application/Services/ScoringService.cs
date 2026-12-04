@@ -7,12 +7,13 @@ public interface IScoringService
     List<AssessmentScore> CalculateScores(Assessment assessment, IEnumerable<Question> questions);
 }
 
+/// <summary>Computes per-domain and total screening scores, handling reverse-scored positive items.</summary>
 public class ScoringService : IScoringService
 {
     public List<AssessmentScore> CalculateScores(Assessment assessment, IEnumerable<Question> questions)
     {
         var questionMap = questions.ToDictionary(q => q.Id);
-        var domainTotals = new Dictionary<string, int>();
+        var domainTotals = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
 
         foreach (var response in assessment.Responses)
         {
@@ -21,7 +22,6 @@ public class ScoringService : IScoringService
 
             int effectiveScore = response.RawScoreValue;
 
-            // Handle reverse-scored items (e.g., positive SDQ items)
             if (question.IsReverseScored && question.Options.Count > 0)
             {
                 int maxVal = question.Options.Max(o => o.ScoreValue);
@@ -29,10 +29,7 @@ public class ScoringService : IScoringService
                 effectiveScore = (maxVal + minVal) - response.RawScoreValue;
             }
 
-            if (!domainTotals.ContainsKey(question.Domain))
-                domainTotals[question.Domain] = 0;
-
-            domainTotals[question.Domain] += effectiveScore;
+            domainTotals[question.Domain] = domainTotals.GetValueOrDefault(question.Domain) + effectiveScore;
         }
 
         var results = domainTotals.Select(kvp => new AssessmentScore
@@ -42,7 +39,6 @@ public class ScoringService : IScoringService
             Score = kvp.Value
         }).ToList();
 
-        // Add Total score across all scored domains
         results.Add(new AssessmentScore
         {
             AssessmentId = assessment.Id,

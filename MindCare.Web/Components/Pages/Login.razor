@@ -1,0 +1,146 @@
+@page "/account/login"
+
+@using System.ComponentModel.DataAnnotations
+@using Microsoft.AspNetCore.Identity
+@using Microsoft.EntityFrameworkCore
+@using MindCare.Domain.Enums
+@using MindCare.Infrastructure.Data
+
+@inject SignInManager<ApplicationUser> SignInManager
+@inject UserManager<ApplicationUser> UserManager
+@inject ApplicationDbContext Db
+@inject NavigationManager Navigation
+@inject IHostEnvironment Env
+
+<PageTitle>Sign In — MindCare</PageTitle>
+
+<div class="row justify-content-center mt-5">
+    <div class="col-md-6 col-lg-5">
+        <div class="mc-card p-4">
+            <h3 class="fw-bold mb-1">Sign in to MindCare</h3>
+            <p class="text-muted small mb-4">Enter your account credentials to continue.</p>
+
+            @if (!string.IsNullOrEmpty(StatusMessage))
+            {
+                <div class="alert alert-info py-2 small" role="status">@StatusMessage</div>
+            }
+
+            @if (!string.IsNullOrEmpty(ErrorMessage))
+            {
+                <div class="alert alert-danger py-2 small" role="alert">@ErrorMessage</div>
+            }
+
+            <EditForm Model="Input!" method="post" OnValidSubmit="LoginUserAsync" FormName="login">
+                <DataAnnotationsValidator />
+
+                <div class="mb-3">
+                    <label class="form-label small fw-semibold" for="email">Email</label>
+                    <InputText id="email" @bind-Value="Input!.Email" class="form-control" autocomplete="username" placeholder="name@mindcare.local" />
+                    <ValidationMessage For="() => Input!.Email" class="text-danger small" />
+                </div>
+
+                <div class="mb-3">
+                    <label class="form-label small fw-semibold" for="password">Password</label>
+                    <InputText id="password" type="password" @bind-Value="Input!.Password" class="form-control" autocomplete="current-password" />
+                    <ValidationMessage For="() => Input!.Password" class="text-danger small" />
+                </div>
+
+                <div class="form-check mb-3">
+                    <InputCheckbox @bind-Value="Input!.RememberMe" class="form-check-input" id="rememberMe" />
+                    <label class="form-check-label small" for="rememberMe">Remember me</label>
+                </div>
+
+                <button type="submit" class="btn mc-save-button">
+                    Sign In
+                </button>
+            </EditForm>
+
+            <p class="text-muted small text-center mt-3 mb-0">
+                Guardian new to MindCare? <a href="/account/register" data-enhance-nav="false">Register</a>
+            </p>
+        </div>
+
+        @if (Env.IsDevelopment())
+        {
+            <div class="mc-card p-3 mt-3 small">
+                <div class="fw-bold text-muted mb-2">One-Click Role URLs (Development)</div>
+                <div class="d-flex flex-wrap gap-2 mb-2">
+                    <a class="btn btn-sm btn-outline-primary" href="/parent" data-enhance-nav="false">/parent</a>
+                    <a class="btn btn-sm btn-outline-primary" href="/student" data-enhance-nav="false">/student</a>
+                    <a class="btn btn-sm btn-outline-primary" href="/teacher" data-enhance-nav="false">/teacher</a>
+                    <a class="btn btn-sm btn-outline-primary" href="/counselor" data-enhance-nav="false">/counselor</a>
+                    <a class="btn btn-sm btn-outline-primary" href="/admin" data-enhance-nav="false">/admin</a>
+                </div>
+                <ul class="list-unstyled mb-0 text-muted">
+                    <li><strong>Admin:</strong> <code>admin@mindcare.local</code> / <code>Admin@123!</code></li>
+                    <li><strong>Counselor:</strong> <code>counselor@mindcare.local</code> / <code>Counselor@123!</code></li>
+                    <li><strong>Teacher:</strong> <code>teacher@mindcare.local</code> / <code>Teacher@123!</code></li>
+                    <li><strong>Guardian:</strong> <code>parent@mindcare.local</code> / <code>Parent@123!</code></li>
+                    <li><strong>Student:</strong> <code>student@mindcare.local</code> / <code>Student@123!</code></li>
+                </ul>
+            </div>
+        }
+    </div>
+</div>
+
+@code {
+    [SupplyParameterFromQuery]
+    public string? ReturnUrl { get; set; }
+
+    [SupplyParameterFromForm]
+    private LoginInput? Input { get; set; }
+
+    private string? ErrorMessage;
+    private string? StatusMessage;
+
+    protected override void OnInitialized() => Input ??= new LoginInput();
+
+    private async Task LoginUserAsync()
+    {
+        ErrorMessage = null;
+        StatusMessage = null;
+
+        var input = Input ?? throw new InvalidOperationException("The sign-in form was not submitted correctly.");
+        var email = input.Email.Trim();
+
+        var user = await UserManager.FindByEmailAsync(email);
+        if (user is not null
+            && await UserManager.IsInRoleAsync(user, nameof(UserRole.Guardian))
+            && await UserManager.CheckPasswordAsync(user, input.Password)
+            && !await Db.ChildGuardians.AnyAsync(link => link.Guardian.UserId == user.Id))
+        {
+            StatusMessage = "Your registration is awaiting school verification and linking. You can sign in after an administrator links your account to a student.";
+            return;
+        }
+
+        var result = await SignInManager.PasswordSignInAsync(
+            email, input.Password, input.RememberMe, lockoutOnFailure: true);
+
+        if (result.Succeeded)
+        {
+            var target = !string.IsNullOrWhiteSpace(ReturnUrl) && ReturnUrl.StartsWith('/') && !ReturnUrl.StartsWith("//")
+                ? ReturnUrl
+                : "/";
+            Navigation.NavigateTo(target, forceLoad: true);
+        }
+        else if (result.IsLockedOut)
+        {
+            ErrorMessage = "This account is temporarily locked due to repeated failed attempts. Please wait a few minutes.";
+        }
+        else
+        {
+            ErrorMessage = "Invalid email or password.";
+        }
+    }
+
+    private sealed class LoginInput
+    {
+        [Required, EmailAddress]
+        public string Email { get; set; } = string.Empty;
+
+        [Required]
+        public string Password { get; set; } = string.Empty;
+
+        public bool RememberMe { get; set; }
+    }
+}

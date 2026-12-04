@@ -1,7 +1,10 @@
 using Microsoft.EntityFrameworkCore;
+using MindCare.Application.Interfaces;
 using MindCare.Application.Services;
+using MindCare.Domain.Entities;
 using MindCare.Domain.Enums;
 using MindCare.Infrastructure.Data;
+using Moq;
 
 namespace MindCare.Tests;
 
